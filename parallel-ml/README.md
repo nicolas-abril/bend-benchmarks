@@ -47,6 +47,7 @@ programs that make the quick set.
 | `ocaml-mandelbrot` | `ocaml-mandelbrot/main.sml`, mpllib `SeqBasis` | an 8000 x 8000 bitmap | (not in `exp.json`; default `-w 16000`) | 2.3 s | 0.42 s |
 | `pure-msort-int32` | `pure-msort-int32/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.1 s | 0.19 s |
 | `linearrec` | `linearrec/main.sml`, `MkLinearRec.sml`, mpllib `OldDelayedSeq` | 100,000,000 pairs | `-n 200000000` | 0.71 s | 0.21 s |
+| `linearrec-opt` | `linearrec-opt/main.sml`, `LinearRec.sml`, mpllib `SeqBasis.scan` | 100,000,000 pairs | (not in `exp.json`; default `-n 100000000`) | 0.71 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1068,5 +1069,24 @@ Deviations:
   result (`h = h * 31 + bits`).
 - Size: `main.sml`'s default of 100,000,000; the harness runs `-n 200000000`,
   whose arrays would take 3 GB here.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.38 s.
+
+## `linearrec-opt`
+
+The recurrence of `linearrec` by `LinearRec.sml`'s own `scanMap 5000 combine id
+(0, n) (nth s) #2`, a copy of `SeqBasis.scan` that writes `#2` of each prefix:
+the 100,000,000 pairs are cut into blocks of 5000 and folded in parallel
+(`tabulate 1`), the 20,000 block sums are scanned with `SeqBasis.scan 5000`
+(blocked and parallel above its grain), and every block writes `#2` of its
+exclusive prefixes in parallel (`parfor 1`) into an array of n + 1 whose last
+slot is the total; `linearRec` drops slot 0. Prints `n` and `result`, the last
+element, as `main.sml` does.
+
+Deviations: those of `linearrec` (`F32`, flat pair arrays, the added `check`
+line, here over the n elements after the drop). The blocks are of 5000, not
+10,000, so the floats round differently: the last element is 100,000,000 here.
+Size: `main.sml`'s default of 100,000,000 (the harness runs `linearrec`, not
+this program).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.38 s.
