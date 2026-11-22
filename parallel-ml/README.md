@@ -15,6 +15,7 @@ programs that make the quick set.
 | `mcss` | `mcss/main.sml`, `MkMapReduceMCSS.sml` | 100,000,000 reals | `-n 500000000` (of `mcss-opt`) | 1.0 s | 0.12 s |
 | `tokens` | `tokens/tokens.sml`, mpllib `Tokenize` | 64,000,000 generated characters | `words256.txt` (154 MB) | 0.65 s | 0.22 s |
 | `quickhull` | `quickhull/main.sml`, `MkQuickhull.sml` | 20,000,000 points in a disc | `uniform-circle-20M` | 1.1 s | 0.19 s |
+| `nearest-nbrs` | `nearest-nbrs/main.sml`, mpllib `NearestNeighbors` | 2,000,000 points in a square | `uniform-circle-1M` | 0.8 s | 0.3 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -186,3 +187,36 @@ Deviations:
   `main.sml`'s generator.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.55 s.
+
+## `nearest-nbrs`
+
+The nearest neighbour of each of n = 2,000,000 points through mpllib's
+`NearestNeighbors` quadtree. The points are `main.sml`'s generator: point i is
+`(rand(2i), rand(2i + 1))`, `rand(s) = (hash(15210 + s) mod 10^6) / 10^6`.
+`makeTree` takes the bounding box with two parallel reduces (grain 10,000) and
+builds the tree: a square of at most 50 points is a leaf; a bigger one sorts its
+points by quadrant with `CountingSort.sort` (stable; above 8192 points in
+parallel blocks of about 128: the blocks count their quadrants in parallel, a scan
+places each (quadrant, block), and the blocks move their points in parallel) and
+builds its four quadrants, in parallel (`par4`) above 100 points.
+`allNearestNeighbors` flattens the tree's points in tree order (in parallel
+above 10,000) and runs a parallel for (grain 1000) over them: each point searches
+the tree for the nearest other point, skipping a subtree whose box is farther
+than the best so far and searching first the quadrant that holds the point.
+Prints `Util.summarizeArraySlice 12` of the neighbours, as `main.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash64`; coordinates are `F32`.
+- An added last line, `check`, a hash of every neighbour (`h = h * 31 + j`).
+- A leaf holds its point indices as a list (with its size), not a slice of the
+  sorted index array; the tree is a Bend datatype shared by every lane of the
+  search.
+- `CountingSort`'s parallel path keeps its block count (n div 128) and block
+  size; its scan over the (quadrant, block) counts is sequential, and the
+  counts are not padded to 16 buckets (padding only avoids false sharing). The
+  result is the same stable sort.
+- Size: twice `main.sml`'s default of 1,000,000 (and the harness's
+  `uniform-circle-1M` file, points in a disc), so that a run takes more than
+  half a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
