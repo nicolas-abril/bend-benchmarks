@@ -210,3 +210,65 @@ Deviations:
 Expected output: `tmap-fip.c` and `tmap-std.c` (`cc -O3`) print
 `total: 808067456` at 100,000 and `total: -1389607552` at 1000, as the port
 does (the interpreter too, at 1000).
+
+## hamming (not in core)
+
+`test/bench/koka/hamming.kk` (`reference/` also has `hamming-int.kk`, the
+same program on `int`, and `hamming-check.c`, a C transcription written for
+this repository).
+
+The last i in 1..n with gcd(i, 42) = 1, each gcd by Euclid's subtraction
+(`gcd(x - y, y)` or `gcd(x, y - x)` until they are equal).
+
+Size: n = 300,000, Koka's size. Prints `299995`. Bend, one thread: 0.37 s;
+the C transcription (`cc -O2`): 0.28 s.
+
+Deviations:
+- `gcd` is `@unsafe` (Koka marks it `div`); it takes the comparison of x
+  with y as a `Cmp` parameter.
+- The fold over 1..n counts down a `Nat`.
+
+Expected output: the C transcription prints 299995 at 300,000 and 2999 at
+3000, as the port does (the interpreter too, at 3000).
+
+## pyth (not in core)
+
+`test/bench/koka/pyth.kk` (`reference/` also has `pyth-int.kk` and
+`pyth-check.c`, a C transcription written for this repository).
+
+Count the Pythagorean triples: x from 1 to n/3, y from x+1 to n/2, and z from
+y+1 to n/2 while x^2 + y^2 >= z^2 and x + y + z <= n (Koka's
+`fold-while-int32`: the loop stops at the first z that fails both tests),
+counting x^2 + y^2 = z^2. Koka's range folds include both ends.
+
+Size: n = 8000 (Koka: 4000, which runs for 0.08 s here; the work grows
+about as n^3). Prints `3764`. Bend, one thread: 0.60 s; the C
+transcription: 0.46 s.
+
+Deviations:
+- The z loop takes its two tests at the current z (equal; within bounds) as
+  `Bool` parameters, computed by the caller: Koka's `Just(c + 1)`,
+  `Just(c)` and `Nothing` are the three non-final cases.
+- Every loop counts down a `Nat` (the number of values in its range).
+
+Expected output: the C transcription prints 3764 at 8000, 1688 at 4000 and
+105 at 400, as the port does.
+
+## sfib (not in core)
+
+`test/bench/koka/sfib.kk` (`reference/` also has `sfib-int.kk` and
+`sfib-check.c`, a C transcription written for this repository).
+
+n steps of (x1, x2) -> (x2 - x1, x1 x2 + x1) in wrapping int32 arithmetic,
+going back to (1, 2) whenever x2 > 10^9 (signed); print x1.
+
+Size: n = 500,000,000 (Koka: 50,000,000, which runs for 0.07 s here).
+Prints `14`. Bend, one thread: 0.65 s; the C transcription: 0.65 s.
+
+Deviations:
+- int32 values are `U32` bit patterns; the test x2 > 10^9 is signed (sign
+  bits flipped, then unsigned), and it is passed into the next step as a
+  parameter.
+
+Expected output: the C transcription prints 14 at 500,000,000 and at
+50,000,000, and 1 at 1000, as the port does (the interpreter too, at 1000).
