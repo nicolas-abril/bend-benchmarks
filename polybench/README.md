@@ -34,6 +34,7 @@ four kernels of the quick set.
 | `durbin` | `linear-algebra/solvers/durbin` | N = 40000 | 40 / 120 / 400 / 2000 / 4000 | 0.99 s | 0.61 s |
 | `trisolv` | `linear-algebra/solvers/trisolv` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.05 s | 0.04 s |
 | `gramschmidt` | `linear-algebra/solvers/gramschmidt` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.77 s | 0.91 s |
+| `jacobi-1d` | `stencils/jacobi-1d` | N = 40000, TSTEPS = 40000 | 30x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 0.85 s | 0.26 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -404,3 +405,21 @@ Deviations:
   written once; R and Q start from the zeros of new arrays where the C writes
   them.
 - The two sizes are multiplied by the number of command-line words.
+
+## `jacobi-1d`
+
+The 1-D Jacobi stencil over two vectors: `B[i] = 0.33333 * (A[i-1] + A[i] +
+A[i+1])` for the inner points, then A from B the same way, TSTEPS times, on
+`init_array`'s data. Size N = 40000 and TSTEPS = 40000: the work is O(N TSTEPS)
+and EXTRALARGE (4000, 1000) runs in a few milliseconds.
+
+Deviations:
+- `jacobi-1d.c` writes the constant as `0.33333`, without the `SCALAR_VAL` that
+  every other PolyBench constant has, so its float build multiplies in double and
+  rounds to float. Bend has no double: the port multiplies by the F32 0.33333.
+  `expected.txt` is from `reference/c/jacobi-1d-f32.c`, PolyBench's `jacobi-1d.c`
+  with those two literals written `SCALAR_VAL(0.33333)` and nothing else changed;
+  the unchanged kernel prints a different hash.
+- A sweep carries the three-point window in locals and reads one new point per
+  cell; the values read are the same.
+- Both sizes are multiplied by the number of command-line words.
