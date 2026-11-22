@@ -12,6 +12,7 @@ four kernels of the quick set.
 | port | PolyBench kernel | size (no arguments) | PolyBench datasets (MINI / SMALL / MEDIUM / LARGE / EXTRALARGE) | Bend, 1 thread | PolyBench C, float |
 |---|---|---|---|---:|---:|
 | `lu` | `linear-algebra/solvers/lu` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.83 s | 0.56 s |
+| `floyd-warshall` | `medley/floyd-warshall` | N = 1500 | 60 / 180 / 500 / 2800 / 5600 | 1.13 s | 1.06 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -77,3 +78,18 @@ Deviations:
 - `init_array` sums `B[r][s]` with t as the outer loop; the port loops r, s, t and
   sums each `B[r][s]` in a local, t ascending from 0: the same additions in the same
   order per element. It returns B as the matrix instead of copying B into A.
+
+## `floyd-warshall`
+
+All-pairs shortest paths: for every k, i and j,
+`path[i][j] = min(path[i][j], path[i][k] + path[k][j])`, on PolyBench's integer
+matrix (`int` is its default type for this kernel): `path[i][j] = i * j % 7 + 1`,
+or 999 where `i + j` is a multiple of 13, 7 or 11. Size N = 1500, between MEDIUM
+(500) and LARGE (2800, the default; about 8 s in Bend).
+
+Deviations:
+- Values are `U32` (PolyBench: `int`); they stay between 1 and 1998, so nothing
+  wraps and the comparison is the same. The reference is built without a
+  `DATA_TYPE` flag, so as `int`, and hashes the values themselves.
+- `path[i][k]` is read once per row: iteration k never changes it, since
+  `path[k][k] >= 0`. The values are the same.

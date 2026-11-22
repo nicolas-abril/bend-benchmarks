@@ -2,3 +2,4 @@
 # all-pairs shortest path (floyd-warshall), an in-place stencil (seidel-2d)
 # and a statistics kernel with sqrt (correlation).
 lu/main.bend
+floyd-warshall/main.bend
