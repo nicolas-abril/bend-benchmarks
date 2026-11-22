@@ -1,0 +1,4 @@
+N 20000000
+generating 20000000 random integers
+result [3, 4, 4, 6, 7, 8, 9, ..., 19999995]
+check 3341589859

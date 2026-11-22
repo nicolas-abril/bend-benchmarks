@@ -49,6 +49,7 @@ programs that make the quick set.
 | `linearrec` | `linearrec/main.sml`, `MkLinearRec.sml`, mpllib `OldDelayedSeq` | 100,000,000 pairs | `-n 200000000` | 0.71 s | 0.21 s |
 | `linearrec-opt` | `linearrec-opt/main.sml`, `LinearRec.sml`, mpllib `SeqBasis.scan` | 100,000,000 pairs | (not in `exp.json`; default `-n 100000000`) | 0.71 s | 0.21 s |
 | `mcss-opt` | `mcss-opt/main.sml`, `MCSS.sml`, mpllib `SeqBasis.reduce` | 100,000,000 reals | `-n 500000000` | 0.74 s | 0.09 s |
+| `msort-int32` | `msort-int32/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 2.2 s | 0.36 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1111,3 +1112,20 @@ runs `-n 500000000`, whose input would take 2 GB here.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `mcss`'s check plus
 the summary) takes 0.25 s.
+
+## `msort-int32`
+
+`msort` with `Int32` elements: the same input (`hash64(i) mod n`, tabulated
+with grain 10,000) sorted by the same `Mergesort.sort`, comparing with
+`Int32.compare`. In Bend both programs sort `U32`s (Bend has one 32-bit
+integer type, and `msort`'s port already uses it), so this port is a copy of
+`msort`'s that differs only in what it prints: `N`, `generating N random
+integers` and `result` (`msort-int32` does not print the input), plus `msort`'s
+added `check` line.
+
+Deviations: those of `msort` (`Util.hash32` for `hash64`, the `check` line,
+power-of-two arrays). Size: 20,000,000, the harness's size for `msort`
+(`msort.sml` here defaults to 100,000,000; the harness does not run it).
+
+Reference: C (`reference/c/main.c`, `msort`'s check with this program's
+output, sequential, `cc -O2`) takes 1.1 s.
