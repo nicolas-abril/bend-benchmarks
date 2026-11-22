@@ -1,0 +1,7 @@
+Origin: MPLLang/parallel-ml-bench @ 3831357ad8d1e1929feea8c4d81443302cbc0698, mpl/bench/ocaml-nbody-imm/README
+Licence: MIT (LICENSES/parallel-ml-bench-MIT), copyright MPL Developers
+Copied unchanged apart from these first four lines.
+
+Difference from ocaml-nbody:
+  - switch from mutable fields in planet to fully immutable record
+  - switch from imperative main loop to purely functional

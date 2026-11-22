@@ -53,6 +53,7 @@ programs that make the quick set.
 | `ocaml-nbody` | `ocaml-nbody/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.0 s | 0.4 s |
 | `samplesort` | `samplesort/main.sml`, mpllib `SampleSort` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.6 s | 0.20 s |
 | `sparse-mxv` | `sparse-mxv/main.sml`, `MkMXV.sml`, mpllib `DelayedSeq` | 2,000,000 rows of 100 | (not in `exp.json`; default `-n 100000000`) | 0.54 s | 0.22 s |
+| `ocaml-nbody-imm` | `ocaml-nbody-imm/main.sml`, mpllib `PureSeq`, `SeqBasis` | 1024 bodies, 500 steps | `-n 500 -num_bodies 1024` | 1.7 s | 0.27 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1214,3 +1215,24 @@ Deviations:
   (`main.sml` defaults to 100,000,000, at which the port takes 0.26 s).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.35 s.
+
+## `ocaml-nbody-imm`
+
+`ocaml-nbody` with immutable planet records (`README`: "switch from mutable
+fields in planet to fully immutable record", and a purely functional main
+loop), 1024 bodies for 500 steps, as the harness runs it
+(`-n 500 -num_bodies 1024`). The bodies are an array of records. A step
+tabulates every body's new velocity in parallel (`PureSeq.tabulateG 20`, each a
+`Util.loop` over all the bodies), then replaces every body, sequentially, by a
+record moved by its new velocity. The energies are `ocaml-nbody`'s parallel
+reduce. Prints the two energies.
+
+Deviations:
+- `main.sml`'s `randFloat` ignores its seed and draws from SML/NJ's `Random`
+  (not in mpllib); the port uses the generator in the comment below it, as
+  `ocaml-nbody` does, so the three n-body ports print the same lines.
+- `real` is `F32`. A planet is a Bend datatype in a Bend array, and the
+  velocities an array of triples; every lane reads the shared records.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `ocaml-nbody`'s)
+takes 0.95 s.

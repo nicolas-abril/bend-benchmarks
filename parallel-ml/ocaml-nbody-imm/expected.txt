@@ -1,0 +1,2 @@
+initial energy: 656886300000000
+final energy: 656886500000000
