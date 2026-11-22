@@ -45,6 +45,7 @@ programs that make the quick set.
 | `tinykaboom` | `tinykaboom/TinyKaboom.sml`, `main.sml`, mpllib `SeqBasis` | 10 frames of 100 x 100 pixels | `-width 100 -height 100 -frames 10 -fps 1` | 0.79 s | 0.15 s |
 | `pure-msort` | `pure-msort/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.3 s | 0.19 s |
 | `ocaml-mandelbrot` | `ocaml-mandelbrot/main.sml`, mpllib `SeqBasis` | an 8000 x 8000 bitmap | (not in `exp.json`; default `-w 16000`) | 2.3 s | 0.42 s |
+| `pure-msort-int32` | `pure-msort-int32/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.1 s | 0.19 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1029,3 +1030,16 @@ Deviations:
   thread takes a few seconds rather than half a minute.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 2.1 s.
+
+## `pure-msort-int32`
+
+`pure-msort` on `Int32` elements: the same input, `elem` converted to `Int32`,
+and the same `PureSeq` mergesort with `Int32.compare`. `msort.sml` prints only
+`N` and the `generating` line (its result line is commented out).
+
+Deviations: as `pure-msort`; both ports sort `U32`, so this one is the same
+program, printing `check` (the hash of the result) in place of the result
+line. Size: 10,000,000, a tenth of the default.
+
+Reference: C (`reference/c/main.c`, `pure-msort`'s, run with its `int32`
+argument) takes 0.98 s.
