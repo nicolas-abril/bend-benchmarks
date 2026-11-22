@@ -1,0 +1,4 @@
+tabulate 200000000 pseudo-random 32-bit words
+seed 0
+result [2B4F8145, B9C77EA4, ..., 5F09B6D6]
+check 3556150968

@@ -38,6 +38,7 @@ programs that make the quick set.
 | `integrate` | `integrate/main.sml`, `MkIntegrate.sml`, mpllib `DelayedSeq` | 1,000,000,000 intervals | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.08 s |
 | `integrate-opt` | `integrate-opt/main.sml`, `Integrate.sml`, mpllib `SeqBasis.reduce` | 1,000,000,000 intervals | `-n 500000000` | 0.56 s | 0.09 s |
 | `grep-old` | `grep-old/Grep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | (not in `exp.json`) | 0.78 s | 0.15 s |
+| `random` | `random/random.sml` | 200,000,000 words | (not in `exp.json`; default `-N 1000000000`) | 0.52 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -864,3 +865,20 @@ Deviations:
   `main.sml` prints without `--benchmark`.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.31 s.
+
+## `random`
+
+Tabulates n = 200,000,000 pseudo-random words in parallel, as `random.sml` does:
+element i is `hash(i xor hash(seed))` with seed 0, written by a `parfor 10000`.
+Prints the size, the seed and `Util.summarizeArray 3` of the result in hex (the
+first two elements and the last), as `random.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash64`, so the words are 32-bit (the first line says
+  `32-bit words`, not `64-bit`), printed in upper-case hex as `Word64.fmt
+  StringCvt.HEX` prints.
+- An added last line, `check`, a hash of the whole array (`h = h * 31 + x`).
+- Size: a fifth of `random.sml`'s default of 1,000,000,000, whose array (2^30
+  slots) does not fit the 6 GB this repository's runs allow.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.48 s.
