@@ -3,3 +3,4 @@
 # and a statistics kernel with sqrt (correlation).
 lu/main.bend
 floyd-warshall/main.bend
+seidel-2d/main.bend

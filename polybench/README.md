@@ -13,6 +13,7 @@ four kernels of the quick set.
 |---|---|---|---|---:|---:|
 | `lu` | `linear-algebra/solvers/lu` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.83 s | 0.56 s |
 | `floyd-warshall` | `medley/floyd-warshall` | N = 1500 | 60 / 180 / 500 / 2800 / 5600 | 1.13 s | 1.06 s |
+| `seidel-2d` | `stencils/seidel-2d` | N = 1000, TSTEPS = 200 | 40x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 1.23 s | 1.11 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -93,3 +94,23 @@ Deviations:
   `DATA_TYPE` flag, so as `int`, and hashes the values themselves.
 - `path[i][k]` is read once per row: iteration k never changes it, since
   `path[k][k] >= 0`. The values are the same.
+
+## `seidel-2d`
+
+A Gauss-Seidel sweep of the 9-point stencil, in place, repeated TSTEPS times: every
+inner cell becomes the mean of its 3 x 3 neighbourhood (the nine values summed in
+the C's order, then divided by 9), the cells above and to its left already holding
+this sweep's values. The grid is `init_array`'s, `A[i][j] = (i * (j + 2) + 2) / n`.
+Size N = 1000 and TSTEPS = 200, between MEDIUM (400, 100) and LARGE (2000, 500,
+the default; about 25 s in Bend).
+
+Deviations:
+- A sweep carries the 3 x 3 window along a row in locals and reads one new column
+  of three cells per cell, where the C reads all nine from memory; the cell to the
+  left is the value just written. The values read are the same.
+- Both sizes are multiplied by the number of command-line words.
+
+Note: the initial grid is bilinear, which this stencil maps to itself up to
+rounding, and in F32 the grid stops changing between sweeps 50 and 100: the output
+is the same for any TSTEPS from 100 on, though every sweep is still computed
+(the run time grows with TSTEPS).
