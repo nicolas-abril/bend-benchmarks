@@ -541,3 +541,49 @@ Deviations:
 Expected output: `binarytrees-check.py 21` prints the same lines, and at
 N = 10 the port on the interpreter prints what `binarytrees-check.py 10`
 does.
+
+## Not ported
+
+From `test/bench/koka/`:
+- `rbtree`, `rbtree-ck`, `deriv`, `cfold`, `nqueens`: in `perceus/`.
+- `rbtree-int`, `rbtree-del32`, `nqueens-int`, `hamming-int`, `pyth-int`,
+  `sfib-int`, `tak-int`, `binarytrees32`: the same programs on `int` and
+  `int32`; in Bend both are `U32`, so each is the same port as its twin
+  (`perceus/rbtree`, `rbtree-del`, `perceus/nqueens`, `hamming`, `pyth`,
+  `sfib`, `tak` below, `binarytrees-fbip`).
+- `rbtree-poly` (keys of any type with a comparison function) and `rbtreex`
+  (keys without values): `perceus/rbtree`'s insertion on other node types.
+- `rbtree-fbip`: the algorithm of `rbtree-fip` (see there), run once at
+  4,200,000 keys. `rbtree-fbip-ck`: the same insertion with
+  `perceus/rbtree-ck`'s checkpoints; both halves are in the repository.
+- `binarytrees`: `binarytrees-fbip`'s driver with the plain recursive
+  `make`, which is `clbg/binary-trees`.
+- `tak`: `osprey/tak` is the same function.
+- `borrowlist`: `lookup`'s search run with and without Koka's borrow mark;
+  in Bend both are `lookup`.
+- `counter`, `counter1`, `counter10`, `counter-int`, `mstate`,
+  `mstate-int`: they measure Koka's effect handlers (a state effect handled
+  by a `var` or by `ctl` operations with resumptions). Bend has no effect
+  handlers; a port would be a loop over a counter and measure nothing of
+  what these programs are for.
+- `kkfree`: it measures Koka's runtime marking a structure as shared and
+  freeing it (`extern kk_box_mark_shared_recx`); Bend has neither.
+
+From `test/bench/` in the other languages:
+- `haskell/qsort.hs`, `ocaml/qsort.ml`, `swift/qsort.swift`: an in-place
+  quicksort on arrays from Lean's benchmarks, with no Koka version in the
+  repository (Koka's `qsort` is the list program above). Not ported.
+- `cpp/binarytrees2.c` ... `binarytrees9.cpp`: other C and C++ versions of
+  the Benchmarks Game's binary-trees (`clbg/binary-trees`).
+
+From `test/fip/src/`:
+- `rbtree/rbtree-std.kk`: Okasaki's insertion, `perceus/rbtree`'s algorithm
+  (with the FP^2 driver, 100 trees of 100,000 keys).
+- `rbtree/rbtree-fip-icfp.kk`: `rbtree-fip`'s algorithm (see there).
+- `tmap/tmap-std.kk` is `tmap-std`, `msort-std.kk` is `msort`, `qsort-std.kk`
+  is `qsort`, `ftree-std.kk` is `finger-tree`.
+
+From `test/perf/` only the splay tree is ported (the brief's choice); the
+other set and heap implementations there (B-trees, Patricia trees, weight-
+balanced trees, skip lists, heaps) are Koka's own performance tests, not part
+of a paper's benchmark set.
