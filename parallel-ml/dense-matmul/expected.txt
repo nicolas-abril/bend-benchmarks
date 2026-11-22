@@ -1,0 +1,2 @@
+generating matrices of sidelength 1024
+correct? yes

@@ -32,6 +32,7 @@ programs that make the quick set.
 | `wc-opt` | `wc-opt/WC.sml`, `main.sml` | 100,000,000 generated characters | `-infile rmat-10M-symm` | 0.47 s | 0.12 s |
 | `primes-blocked` | `primes-blocked/primes-blocked.sml`, mpllib `SeqBasis.filter` | primes up to 200,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.45 s | 0.17 s |
 | `primes-segmented` | `primes-segmented/SegmentedPrimes.sml`, `TreeSeq.sml` | primes up to 300,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.60 s | 0.13 s |
+| `dense-matmul` | `dense-matmul/main.sml`, mpllib `TreeMatrix` | 1024 x 1024 | `-N 1024` | 0.89 s | 0.14 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -701,3 +702,34 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, one reused byte
 flag array, the primes appended in block order) takes 0.45 s.
+
+## `dense-matmul`
+
+Multiplies a 1024 x 1024 matrix of ones by itself with mpllib's `TreeMatrix`: a
+matrix is a quadtree (`Node` of four quadrants) whose leaves are 64 x 64
+row-major arrays. The matrices are tabulated with `par4` above 64 and the output
+starts as zeros; `multiply'` runs the four quadrants of the output in parallel
+(`par4`), each adding two products one after the other (`C11 += A11 B11`, then
+`C11 += A12 B21`), and a leaf product is `flatmultiply`'s dot-product loop per
+output cell. `main.sml` prints only `generating matrices of sidelength 1024`;
+the port then does what `-check` adds: flattens the result (`writeFlatten`,
+`par4` over the quadrants) and checks every cell to be n with a parallel reduce
+(`SeqBasis.reduce 1000`, `Util.closeEnough`), printing `correct? yes`.
+
+Deviations:
+- `F32` for `real`; every product is exact (sums of ones), so the result is
+  MaPLe's.
+- A and B are one matrix in MaPLe (`multiply (input, input)`); here they are
+  two equal matrices, since a Bend array has a single owner. Quadrants that two
+  lanes read are shared through `@unsafe` `Array.fork` of every leaf (a
+  recursive `dup` of the quadrant, at each level); lanes drop their handles
+  when done.
+- Runs as with `-check` (above), since the result is otherwise not printed;
+  the check is MaPLe's own.
+- A leaf is made by `Array.new` with the constant, rather than
+  `Array.tabulate` of a constant function (the same array).
+
+Size: the harness's `-N 1024` (also `main.sml`'s default).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same quadtree
+and loops) takes 0.35 s.
