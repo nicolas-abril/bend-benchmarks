@@ -91,6 +91,7 @@ programs that make the quick set.
 | `centrality` | `centrality/BC.sml`, `main.sml`, `OffsetSearch.sml` | BC from vertex 0 of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.56 s | 1.12 s |
 | `delaunay` | `delaunay/main.sml`, `DelaunayTriangulation.sml`, `Split.sml`, mpllib `Topology2D`, `NearestNeighbors` | 1,000,000 points in a square | `-input uniform-circle-1M` | 3.6 s | 1.0 s |
 | `graphio` | `graphio/main.sml`, mpllib `AdjacencyGraph.parse`, `Parse` | the text of `randSymmGraph` of 1,000,000 vertices, degree 10 (77 MB) | (not in `exp.json`) | 0.67 s | 0.18 s |
+| `delaunay-animation` | `delaunay-animation/main.sml`, `DelaunayTriangulation.sml`, `Split.sml`, mpllib `Topology2D`, `NearestNeighbors`, `MeshToImage`, `GIF` | 20,000 points in a square, 34 frames of 500 x 500 | (not in `exp.json`; default `-n 1000000`, `-resolution 1000`) | 1.8 s | 0.42 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2618,6 +2619,99 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`, the text written and parsed as here) takes 0.9 s.
+
+## `delaunay-animation`
+
+`delaunay`'s triangulation (this port copies its Bend code and its C check)
+drawn as an animated GIF, as `delaunay-animation/main.sml` does with `-output`:
+n = 20,000 points from `main.sml`'s generator, one frame for each of the 33
+rounds of batches and one for the final mesh, at 500 x 500 pixels. Its
+`DelaunayTriangulation.sml` is `delaunay`'s with three additions: each round
+starts with `T.copy` of the mesh (`copyData`'s `parfor 10000` loops), the
+winners' cavities are found after the reservation checks and before the
+rip-and-tents (`findCavity` in a `SeqBasis.tabFilter` of grain 20), and the
+round records the copy and the cavities. `main.sml` then draws the frames in
+parallel (`SeqBasis.tabulate 1`) with mpllib's `MeshToImage.toImage`: a
+background (`Seq.tabulate`), every triangle's edges as antialiased gray lines
+(`parfor 1000`), each cavity's triangles filled blue with red lines from its
+point to its perimeter (`parfor 100`), each inserted point as a black cross of
+five pixels (`parfor 10000`), and the colors made pixels (`Seq.map`). It picks
+256 colors with `GIF.Palette.summarizeBySampling` (the background, black and
+red, then the farthest from the table of each 20 samples of the frames), and
+`GIF.writeMany` remaps each frame to them (`SeqBasis.tabulate 100`), LZW-codes
+it (`LZW.codeStream`) and packs the codes (`LZW.packCodeStream`: a
+`SeqBasis.filter 2000` of the clear codes, a `parfor 1` over their segments for
+the code widths, a `Seq.reduce`, the bit packing, a `parfor 10` over the
+255-byte blocks), in parallel over the frames (`SeqBasis.tabulate 1`), then
+writes the file. The port does all of that but, instead of writing the file,
+prints its size and a hash of its bytes (`h = h * 31 + byte`, in file order)
+after `num rounds`.
+
+The triangulation's data are `delaunay`'s. A round's copy is two fresh arrays
+(the triangles' slots and `triangleOfVertex`); its cavities are `Data` (the
+point, the center and the simplices). A frame's colors are one `F32` array of
+four slots a pixel; every frame's pixels are one `U32` array (`Color.packInt`'s
+red * 65536 + green * 256 + blue), frame j from j * 500^2, which the frames'
+lanes write through `@unsafe` `Array.fork` handles and the palette's samples
+and the remaps read.
+
+Deviations:
+- `delaunay`'s: `Util.hash32` for `Util.hash64`, `F32` coordinates and
+  predicates, `Split.split`'s loops run sequentially, the input points as the
+  mesh's points from the start, the done list, the quadtree's. (Here MaPLe
+  itself checks every reservation before the rip-and-tents, in two loops.)
+- `T.copy` copies the triangles (their vertices and their neighbours, two
+  `parfor 10000` loops) and `triangleOfVertex`, not `vdata`: the mesh's points
+  are the input points throughout, so a copy would equal them.
+- `SeqBasis.tabFilter`'s compaction of the cavities (a scan of the blocks'
+  counts, a parallel copy into one array) is a rope: each leaf of the loop's
+  fork tree keeps its winners' cavities in order, and the frame walks the rope
+  in order.
+- `MeshToImage`'s line loop (`parfor 1000` over the triangles) and cavity loop
+  (`parfor 100`) run sequentially, in index order. Each pixel they touch is
+  read, overlaid and written back, and the lines meet at every vertex, so in
+  MaPLe lanes race on those pixels (an update can be lost, and the float result
+  depends on the order of the overlays); index order is one schedule MaPLe can
+  run. The point loop (every write is black, whatever the order) stays
+  parallel, as do the background, the pixel map and the frames.
+- Colors are `F32` (`Color`'s `real`s), `nice_blue` is `Color.hsva`'s arithmetic
+  for its one color, and `xIntercept`'s `NONE` is +inf (`rocmp` orders `NONE`
+  after every `SOME`, as `<` does +inf). An `F32` overlay can round differently
+  from MaPLe's double one; the C check computes in `float` in the same order
+  and agrees with the port exactly.
+- `Util.hash32` for `Util.hash` in the palette's samples, with an unsigned
+  `mod`. The palette's table (512 bucket lists of colors) and LZW's
+  `CodeTable` (4096 lists of (index, code)) are linked lists in arrays, with
+  MaPLe's lists' contents and order (a head per list, newest first; LZW's entry
+  c is the one made with code c), and clearing LZW's table resets its 4096
+  heads, as MaPLe empties its lists. `chooseMax`'s initial `(black, ~1)` is
+  the first candidate (every distance beats `~1`). The code stream is one
+  array of n + n / 1000 + 16 slots, not `DynArray`'s doubling arrays.
+  `SeqBasis.filter`'s scan of its blocks' counts is one sequential fold (at
+  most 2000 blocks here, as `SeqBasis.scan` does then); the palette's bucket
+  offsets are `SeqBasis.scan 100`'s six blocks (sums in parallel, a fold of the
+  six, prefixes in parallel).
+- The file is not written: its bytes (header, screen descriptor, palette, loop
+  extension, each frame's control extension, descriptor and packed codes,
+  trailer) are counted and hashed in file order. The timing lines (`generated
+  input in`, `Benchmark.run`'s, `generated frames in`, `wrote all frames in`)
+  and `writing to ...` are not printed. The options are `main.sml`'s
+  `-output` ones at `-resolution 500` (`-fps 10.0`, no `-fade-edge` or
+  `-border-edge`); without `-output`, MaPLe prints the hint and stops.
+- Size: n = 20,000 and resolution 500 instead of `main.sml`'s defaults
+  (1,000,000 and 1000; not in `exp.json`). At the default size MaPLe keeps 241
+  copies of a 2,000,000-triangle mesh and 242 frames of 1000 x 1000 pixels;
+  with 20,000 points (rounds start after `initialThreshold`, 10,000) there are
+  33 rounds, and at 500 x 500 one thread takes under 2 s (7.6 s at 1000 x 1000).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`:
+`delaunay`'s check plus the copies, the cavities, the frames, the palette, LZW
+and the file's bytes, written from the SML) takes 1.1 s. `expected.txt` is its
+output; it was checked against the port at 5,000 (one frame), 11,000, 15,000,
+22,000 and 25,000 points and resolutions 100 to 1000, and with
+`initialThreshold` 100 (212 rounds, with quadtree rebuilds and flattens), at
+one and several threads. The file it writes when given a fourth argument opens as
+a GIF.
 
 ## Not ported
 
