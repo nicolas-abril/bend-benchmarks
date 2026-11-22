@@ -15,6 +15,7 @@ four kernels of the quick set.
 | `floyd-warshall` | `medley/floyd-warshall` | N = 1500 | 60 / 180 / 500 / 2800 / 5600 | 1.13 s | 1.06 s |
 | `seidel-2d` | `stencils/seidel-2d` | N = 1000, TSTEPS = 200 | 40x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 1.23 s | 1.11 s |
 | `correlation` | `datamining/correlation` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 0.79 s | 0.83 s |
+| `covariance` | `datamining/covariance` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 1.09 s | 1.17 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -130,4 +131,17 @@ Deviations:
 - The sums that the C accumulates in `mean[j]`, `stddev[j]` and `corr[i][j]`
   accumulate in a local from 0, in the same order, and are written once.
 - `sqrt(float_n)` is computed once rather than once per element; the same value.
+- Both sizes are multiplied by the number of command-line words.
+
+## `covariance`
+
+The covariance matrix of N observations of M variables: the column means, the
+data centred, then `cov[i][j]` = the sum over k of `data[k][i] * data[k][j]`,
+divided by `N - 1`, for `i <= j`, mirrored. The data is `init_array`'s,
+`data[i][j] = i * j / M`. Size M = 1200, N = 1400: PolyBench's LARGE, its
+default.
+
+Deviations:
+- The sums that the C accumulates in `mean[j]` and `cov[i][j]` accumulate in a
+  local from 0, in the same order, and are written once.
 - Both sizes are multiplied by the number of command-line words.
