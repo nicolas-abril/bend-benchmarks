@@ -272,3 +272,33 @@ Deviations:
 
 Expected output: the C transcription prints 14 at 500,000,000 and at
 50,000,000, and 1 at 1000, as the port does (the interpreter too, at 1000).
+
+## lookup (not in core)
+
+`test/bench/koka/lookup-owned.kk`, which is `lookup-borrow.kk` without the
+borrow mark on `xs`; both are in `reference/`, with `borrowlist.kk`, which
+runs the two side by side (100 times, searching for n) and is not ported
+separately: in Bend the three are the same program.
+
+Build the list [1 .. n] once; 1000 times, search it for an element equal to 0
+with a predicate passed as a function (`lookup` returns `Just` the first
+match or `Nothing`). There is none, so every search walks the whole shared
+list. Koka measures what borrowing the list (no reference count changes
+during the walk) saves against owning it.
+
+Size: n = 1,000,000, 1000 searches, Koka's size. Prints `0`, the number of
+searches that found something (the Koka program prints nothing). Bend, one
+thread: 0.63 s (34 MB).
+
+Deviations:
+- The predicate is a template (`~pred`, here `is_zero`); Koka passes a
+  closure.
+- `lookup` tests the predicate one step ahead: `lookup.go` takes the test
+  of the element it holds as a parameter, so a hit stops the walk one cell
+  later than Koka's.
+- The port prints the count of searches that found an element; Koka's
+  `main` discards the results.
+
+Expected output: no element of [1 .. n] is 0, so every search returns
+`Nothing` and the count is 0 (the port prints 0 compiled and, at n = 1000,
+on the interpreter).

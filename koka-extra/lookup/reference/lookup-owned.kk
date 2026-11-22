@@ -1,0 +1,17 @@
+// Origin: koka-lang/koka @ b66091b2a5, test/bench/koka/lookup-owned.kk
+// Licence: Apache-2.0 (LICENSES/koka-Apache-2.0), copyright Microsoft Research, Daan Leijen
+// Copied unchanged apart from this header.
+
+val n  = 1000000
+val xs = list(1,n)
+  
+fun lookup( xs : list<a>, pred : a -> bool) : maybe<a>
+  match xs
+    Cons(x,xx) -> if pred(x) then Just(x) else lookup(xx,pred)
+    Nil -> Nothing
+
+pub fun main()
+  repeat(1000) 
+    xs.lookup( fn(x) x == 0 )  
+    ()
+
