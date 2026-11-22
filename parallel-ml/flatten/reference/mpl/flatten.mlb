@@ -1,0 +1,13 @@
+(* Origin: MPLLang/parallel-ml-bench @ 3831357ad8d1e1929feea8c4d81443302cbc0698, mpl/bench/flatten/flatten.mlb
+ * Licence: MIT (LICENSES/parallel-ml-bench-MIT), copyright MPL Developers
+ * Copied unchanged apart from this header. *)
+../../lib.mlb
+BinarySearch.sml
+FullExpandPow2Flatten.sml
+AllBSFlatten.sml
+BlockedAllBSFlatten.sml
+MultiBlockedBSFlatten.sml
+ExpandFlatten.sml
+SimpleBlockedFlatten.sml
+SimpleExpandFlatten.sml
+flatten.sml

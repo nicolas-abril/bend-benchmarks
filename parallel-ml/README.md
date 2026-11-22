@@ -69,6 +69,7 @@ programs that make the quick set.
 | `bfs` | `bfs/main.sml`, `NondetBFS.sml`, mpllib `SeqBasis`, `AdjacencyGraph` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin --no-dir-opt` | 1.28 s | 0.85 s |
 | `collect` | `collect/main.sml`, `CollectSort.sml`, mpllib `Mergesort` | 10,000,000 pairs, 1000 keys | (not in `exp.json`; default `-n 10000000 -k 1000`) | 1.25 s | 0.21 s |
 | `pure-msort-strings` | `pure-msort-strings/msort.sml`, mpllib `PureSeq` | 4,129,984 generated words | (not in `exp.json`; reads a file) | 1.8 s | 0.40 s |
+| `flatten` | `flatten/flatten.sml`, mpllib `ArraySequence.flatten`, `Mergesort` | 10,000,000 sequences of 50,000,000 elements in all | (not in `exp.json`; default `-num-elems 10000000`) | 1.1 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1731,6 +1732,34 @@ Size: `words64.txt`'s word count, as `msort-strings` (the harness does not run
 Reference: C (`reference/c/main.c`, the same words sorted by `qsort` with the
 same compare, sequential, `cc -O2`; any correct sort gives the same result)
 takes 0.66 s.
+
+## `flatten`
+
+Flattens a sequence of numSeqs = 10,000,000 sequences holding numElems =
+50,000,000 elements in all, with `flatten.sml`'s default `-impl lib`
+(`Seq.flatten`, mpllib's `ArraySequence.flatten`). The input is
+`flatten.sml`'s: numSeqs offsets `hash(i) mod numElems` (tabulated in parallel,
+grain 5000) sorted by mpllib's `Mergesort.sort` (as in `msort`), and sequence i
+the slice `[O i, O (i + 1))` of `elems = [0, numElems)` (`O 0 = 0`, `O numSeqs =
+numElems`), both tabulated in parallel. `flatten`: `SeqBasis.scan 5000` of the
+lengths gives the offsets and the total; the output is cut into blocks of 5000,
+which fill in parallel (`parfor 1`): a block finds the sequence holding its
+first element by `indexSearch` (a binary search over the offsets) and copies
+from it and the following sequences. `Seq.equal op=` (`SeqBasis.reduce 5000`
+of `andalso`) compares the result with `elems`. Prints what `flatten.sml`
+prints: the sizes, `correct?` and `Util.summarizeArraySlice 10` of the result.
+
+Deviations:
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), with an unsigned `mod`.
+- A sequence is its start and length in two arrays (MaPLe's slices of
+  `elems`).
+- Size: five times `flatten.sml`'s default of 10,000,000 elements (the harness
+  does not run `flatten`), so that one thread takes about a second.
+- The other implementations of `flatten.sml` (`-impl full-expand-pow2`,
+  `all-bs`, ...) are not ported.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`; the offsets sorted by
+`qsort`, which gives the same input) takes 0.95 s.
 
 ## Not ported
 
