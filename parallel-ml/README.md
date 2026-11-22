@@ -13,6 +13,7 @@ programs that make the quick set.
 |---|---|---|---|---:|---:|
 | `msort` | `msort/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | `-N 20000000` | 1.9 s | 0.37 s |
 | `mcss` | `mcss/main.sml`, `MkMapReduceMCSS.sml` | 100,000,000 reals | `-n 500000000` (of `mcss-opt`) | 1.0 s | 0.12 s |
+| `tokens` | `tokens/tokens.sml`, mpllib `Tokenize` | 64,000,000 generated characters | `words256.txt` (154 MB) | 0.65 s | 0.22 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -114,3 +115,34 @@ Deviations:
   (the same reduce over `SeqBasis.reduce` directly) at 500,000,000.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.23 s.
+
+## `tokens`
+
+Splits a text of n = 64,000,000 characters into its whitespace-separated tokens
+with mpllib's `Tokenize.tokensSeq Char.isSpace`. A position i in [0, n] is a token
+boundary when exactly one of characters i - 1 and i is a space (the two ends
+count as spaces outside the text); `SeqBasis.filter 10000` collects the
+boundaries in order: the positions are cut into blocks of 10,000, the blocks count
+their boundaries in parallel (`tabulate 1`), an exclusive scan of the counts gives
+each block its offset (`SeqBasis.scan`, sequential below its grain of 10,000
+blocks), and the blocks write their boundaries in parallel (`parfor 1`).
+Boundaries 2t and 2t + 1 delimit token t, and the tokens are tabulated in
+parallel as slices (start, length) of the text. Prints the number of tokens (the
+line `--verbose` writes) and a hash of what `tokens.sml` writes without
+`--no-output`: every token followed by a newline, hashed byte by byte with
+`h = h * 31 + byte`.
+
+Deviations:
+- The text is generated, not read from a file: character i is a space or a
+  newline (one in eight, chosen by `hash32(i)`), else a capital letter from the
+  same hash; about 7 million tokens of mean length 8. The MaPLe harness reads
+  `words256.txt`, 256 copies of a 600 KB word list (154 MB, one word per line),
+  and runs with `--no-output`.
+- The printed tokens are hashed, not printed; the hash is computed sequentially
+  after the tokenizing, as the output loop is.
+- Bend's text is an `Array<U32>` of character codes, not a `char` sequence.
+- The scan over the block counts is the sequential path of `SeqBasis.scan`; the
+  size keeps the block count (6,401) under the grain, as `words256.txt`'s does
+  (15,400).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.22 s.
