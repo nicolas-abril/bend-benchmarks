@@ -1,7 +1,7 @@
 (* Origin: benchmarksgame-team/benchmarksgame @ 40296663ed, public/download/benchmarksgame-sourcecode.zip, knucleotide/knucleotide.ocaml
    Licence: BSD-3-Clause (LICENSES/benchmarksgame-BSD-3-Clause), copyright Brent Fulgham, Isaac Gouy and contributors
    Copied unchanged apart from this header. Build: ocamlopt knucleotide.ml;
-   run: ../../fasta/reference/fasta 250000 | ./a.out *)
+   run: fasta 250000 | ./a.out (fasta: clbg/fasta/reference) *)
 
 (* 
  * The Computer Language Benchmarks Game

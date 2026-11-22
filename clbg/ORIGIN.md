@@ -11,7 +11,14 @@ Brent Fulgham (2004-2008), Isaac Gouy (2005-2024) and the programs' contributors
 named in each program's own comment.
 
 `<name>/reference/` holds one or two of the archive's programs per benchmark,
-copied unchanged apart from an origin header. The Bend ports (`<name>/main.bend`)
+copied unchanged apart from an origin header. Three files there are changed
+copies, written for this repository and saying so in their header:
+`spectral-norm/reference/spectralnorm-f32.c`, `mandelbrot/reference/mandelbrot-f32.c`
+and `n-body/reference/nbody-f32.c`, the C reference in `float`, the check of
+the F32 ports. `digest.c` (MIT, `LICENSES/this-repo-MIT`) was written for this
+repository: it prints the byte count and FNV-1a hash of its input, which the
+ports of fasta, reverse-complement and mandelbrot print instead of their
+output. The Bend ports (`<name>/main.bend`)
 were written for this repository; `README.md` lists every deviation. The
 `expected.txt` files are the Bend programs' output at their default size, checked
 against a reference built and run here (`README.md` says which).
