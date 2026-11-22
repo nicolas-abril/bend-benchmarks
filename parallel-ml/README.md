@@ -60,6 +60,7 @@ programs that make the quick set.
 | `ocaml-game-of-life-pure` | `ocaml-game-of-life-pure/main.sml`, mpllib `PureSeq` | 100 steps on a 1024 x 1024 board | (not in `exp.json`; default `-n_times 2 -board_size 1024`) | 1.9 s | 0.4 s |
 | `shuf` | `shuf/main.sml`, mpllib `Shuffle`, `CountingSort` | the lines of 64,000,000 generated characters | (not in `exp.json`; reads a file) | 0.63 s | 0.33 s |
 | `lu` | `lu/main.sml`, `Lu_kji.sml`, `DenseMatColMajor.sml`, `Mult.sml` | 1024 x 1024 | (not in `exp.json`; default `-n 10000`) | 1.3 s | 0.39 s |
+| `ocaml-binarytrees5` | `ocaml-binarytrees5/main.sml` | `max_depth` 21 | `-max_depth 19` | 2.0 s | 0.6 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1402,3 +1403,29 @@ Size: n = 1024 (`main.sml` defaults to `-n 10000`, 10^12 / 3 updates; not in
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`, the
 same steps in the same order) takes 1.15 s.
+
+## `ocaml-binarytrees5`
+
+`main.sml`'s binary trees (a MaPLe version of the OCaml benchmarks-game
+binary-trees #5, `ocaml-source.ml`) at `max_depth` 21: a stretch tree of depth
+22 is built and checked, a long-lived tree of depth 21 built, then for each
+depth d = 4, 6, ..., 20, 2^(21 - d + 4) trees of depth d are built and checked
+(`check` counts the nodes): the iterations are split among `num_domains`
+domains, which run in parallel (`parfor 1`), each summing its trees' checks
+sequentially into its slot of `values`. Prints `max_depth`, the long-lived
+tree's check (`result`) and `Util.summarizeArray 10` of `values` (the last
+depth's sums).
+
+Deviations:
+- `num_domains` is 10 (the M4's cores); `main.sml` takes
+  `Concurrency.numberOfProcessors`, so its `values` line depends on the
+  processor count. Ten domains also cap the parallelism at ten lanes, and the
+  last depth's 32 trees split 3, 3, 3, 3, 4, ... among them, as in MaPLe.
+- An added line, `stretch`, the stretch tree's check, which `main.sml`
+  computes and drops (printing it keeps the work).
+- Size: `max_depth` 21 (20 plus the number of command-line words, the
+  program's name included; a depth cannot be multiplied), above the harness's
+  19, at which one thread takes half a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `malloc`'d nodes,
+freed as they are checked) takes 8.0 s.
