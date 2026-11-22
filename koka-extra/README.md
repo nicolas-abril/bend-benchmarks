@@ -476,3 +476,34 @@ Deviations:
 Expected output: as `msort` (the `qsort` total; the sorted-list checksum of a
 variant of the port is 2251650523 at 100,000 and 1373813705 at 1000, on the
 interpreter too, as Python's `sorted` gives).
+
+## finger-tree-fip (not in core)
+
+`test/fip/src/ftree/ftree-fip.kk`, the FP^2 paper's fully-in-place finger
+tree. No version in another language; `finger-tree/reference/ftree-check.py`
+transcribes the std variant, which must give the same element order.
+
+The finger tree of `finger-tree`, with a front of one element held apart
+(`More0(x, middle, back)`) from a front of a pair or a triple (`More(tuple,
+middle, back)`), so that `uncons` and `snoc` can reuse the cell they consume;
+the same benchmark.
+
+Size: n = 100,000, 100 rounds, the paper's size. Prints `total: 10000000`.
+Bend, one thread: 0.48 s (3 MB).
+
+Deviations:
+- Koka's reuse devices are left out: the `pad` fields that give every
+  constructor three fields, the `reuse3` tokens passed along, and the
+  `buffer`, a list of padding cells threaded through every operation (its
+  cells are allocated by one operation to be consumed by a later one). None
+  holds data; in Bend they would be allocations with no purpose.
+- `cons`, `append`, `glue` and the `list3` helpers are not ported: the
+  benchmark does not call them. `head` and `uncons` take a default for an
+  empty sequence (Koka's matches are partial).
+- Koka's `Unit` and `Empty` are `Single` and `Nought`, as in `finger-tree`.
+
+Expected output: each round's rotations bring the sequence back, so the
+total is 100 n. The order of the elements is checked as for `finger-tree`:
+the sum over the first round's 3n rotations of x (i + 1) is 2003001000 at
+n = 1000 in a variant of this port (compiled and on the interpreter), as in
+the std transcription.
