@@ -10,5 +10,9 @@ Bend program's output at the size it runs with no arguments, checked against a r
 reference here (the reference's timing fields left out).
 
 `reference/<language>/` holds the implementations followed or run for comparison, copied
-unchanged apart from a header; `reference/brainfuck/bench.b` is the Brainfuck program
-`bf` runs (also embedded in `bf/main.bend`), copied unchanged.
+unchanged apart from a header (`haskell/bf.hs`, `ocaml/bf.ml`, `c/base64-nolib.c` from
+`base64/test-nolib.c`, `javascript/json.js` from `json/test.js`, `ruby/generate_json.rb`,
+`c/matmul.c`, `cpp/primes.cpp`); `reference/brainfuck/bench.b` is the Brainfuck program
+`bf` runs (also embedded in `bf/main.bend`), copied unchanged. `json/generate.py` was
+written for this repository (MIT): it writes the document `kostya/json` generates, for the
+reference to read.

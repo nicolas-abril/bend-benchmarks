@@ -8,10 +8,19 @@ does the same work on the same input, and prints the reference's output less its
 fields. Times are one M4 core: Bend at `+RTS --threads 1 --gpu off -RTS` built with
 `cc -std=c11 -O3`, the references built as the suite's Makefiles build them.
 
-| program | follows | size (no arguments) | Bend, 1 thread | reference |
-|---|---|---|---:|---:|
-| `bf` | `brainfuck/bf.hs` | `bench.b`, once | 4.6 s | 1.4 s (OCaml `bf.ml`) |
-| `base64` | `base64/test-nolib.c` | 131,072 bytes, 8,192 encodes and 8,192 decodes | 1.0 s | 0.57 s (C, clang -O3) |
+| program | core | follows | size (no arguments) | Bend, 1 thread | reference |
+|---|---|---|---|---:|---:|
+| `bf` | yes | `brainfuck/bf.hs` | `bench.b`, once | 4.6 s | 1.4 s (OCaml `bf.ml`) |
+| `base64` | yes | `base64/test-nolib.c` | 131,072 bytes, 8,192 encodes and 8,192 decodes | 1.0 s | 0.57 s (C, clang -O3) |
+| `json` | no | `json/test.js` | 262,144 coordinates (57.6 MB of text), half the reference's 524,288 | 0.64 s (0.35 s of it generating the text) | 0.16 s (node, `calc` only) |
+| `matmul` | no | `matmul/matmul.c` | n = 1500, as the reference | 2.6 s | 2.1 s (C, clang -O3, double) |
+| `primes` | no | `primes/primes.cpp` | bound 5,000,000, prefix 32338, 16 searches (the reference: one) | 1.1 s | 0.04 s per search (C++, clang++ -O3) |
+
+`core.txt` holds `bf` and `base64`. `json`, `matmul` and `primes` are ported too but left
+out of core: they duplicate programs elsewhere in the repository (`awfy/json`;
+`polybench/gemm` and `bend-runtime/tree-matmul`; `osprey/primes` and `awfy/sieve`).
+
+`kostya/json` needs about 0.94 GB resident (the whole document is one cons-list string).
 
 Not ported: `brainfuck/mandel.b`, the suite's second Brainfuck program: the OCaml
 interpreter takes 21 s on it here, and its size is the program text, which cannot be
@@ -83,3 +92,117 @@ encoder, `D` for the decoder, which also carries the failure flag). Deviations:
 
 Expected output: the C reference's output at the same size (`clang -O3 -march=native`),
 less its timing fields.
+
+# Not in core
+
+## json
+
+Not in core: it duplicates `awfy/json` (a JSON parse into a tree of values). It follows
+`json/test.js`, whose timed part is `calc(text)`: `JSON.parse` of a big document, then the
+average of every coordinate's `x`, `y` and `z`. Prints `x: -5.503e-30, y: 5.498e+30, z:
+5.009e-1`.
+
+The input is the document of `json/generate_json.rb`: the same keys, values of the same
+form (`-d.ddd...e-30`, `d.ddd...e+30`, `0.ddd...`, a six-letter name and a number below
+10,000, `"opts": {"1": [1, true]}`), and the pretty-printing of Ruby's
+`JSON.pretty_generate`, with 262,144 x length(IO.args) coordinates, half of the
+reference's 524,288 (57.6 MB of text). The full size runs in 1.3 s but needs 1.9 GB
+resident, because the text is one cons-list `String`; half the size runs in 0.64 s in
+0.94 GB. Ruby's `rand` is unseeded, so the reference's input differs on every run; here
+draw j of coordinate i is a 32-bit hash (lowbias32) of 64i + j, and
+`kostya/json/generate.py` (this repository) writes the identical text for the reference
+to read.
+
+The program generates the document as one `String`, then parses it into a tree, as
+`JSON.parse` does: objects are lists of `Member{key, value}` in order, arrays are lists,
+numbers become `F32` as they are read, strings are captured text. The parser is a
+recursive descent like `awfy/json`'s, with failure values for `SyntaxError` and `@unsafe`
+readers. `calc` finds `"coordinates"` in the top object, walks the array, and takes each
+coordinate's `x`, `y`, `z` in one walk of its five members (a member's name matched as a
+one-character literal; the last member of a name wins, as in `JSON.parse`). Deviations:
+- Numbers are `F32` (Bend has no 64-bit float). A number keeps its first nine
+  significant digits exactly in a `U32` (further digits are read and ignored), and its
+  value is `m / 10^(k-1) * 10^exponent`, through `F32.pow`, so that `1e-30` and `1e+30`
+  stay in range. The sums and averages are `F32`.
+- The averages print to four significant digits (JavaScript's `toExponential(3)`), not
+  `console.log`'s 17. At this size `F32` and the reference's doubles agree to those four
+  digits (they also agree at 32,768 coordinates).
+- Building the 57.6 MB string is part of the run, about 0.35 s of the 0.64 s; the
+  reference reads its file before its timer starts.
+- The generator: a deterministic hash replaces Ruby's `rand`; a name's six letters may
+  repeat (Ruby's `sample(6)` picks distinct ones); digit counts are fixed (16
+  significant digits for `x`, 17 for `y`, 16 decimals for `z`) where Ruby prints the
+  shortest representation (15 to 17 digits).
+- Kept from the reference: its two self-checks of `calc` on one-coordinate documents run
+  first. Dropped: the `notify` calls.
+- `\u` escapes are not supported; the document has none.
+
+Expected output: node running `reference/javascript/json.js` (upstream `json/test.js`,
+the file path changed in a scratch copy) on `generate.py 262144`'s text prints x
+-5.5033293906582826e-30, y 5.49815829495309e+30, z 0.5008897391523387: with
+`toExponential(3)`, the port's output. The reference is the only one with a toolchain
+here (the Haskell needs aeson; there is no OCaml).
+
+## matmul
+
+Not in core: it duplicates `polybench/gemm` (and `bend-runtime/tree-matmul`).
+Multiply two n x n matrices and print the centre cell of the product. Each matrix is built
+by a formula, `a[i][j] = (seed / n / n) * (i - j) * (i + j)`, with seeds 1 and 2; the
+second is transposed first, so both factors of each dot product are read along a row.
+n = 1500 (`1500n * length(IO.args)`), the suite's own `MSIZE`. Prints `-287.000`. It
+follows `matmul.c`, Attractive Chaos's plb program, from which the suite says most of
+its versions were copied. Before the run it checks itself on n = 101 (the centre must be
+-18.67 within 0.1), as the reference does.
+
+State: a matrix is a flat `Array<F32>` of n * n cells, row-major (C: an array of row
+pointers); the two factors of a dot product are threaded together in a record `M`, and
+the product array rides beside it. Every loop is structural recursion on a `Nat` count.
+Deviations:
+- Numbers are `F32` (the reference: `double`), every operation in single precision in
+  C's order; the result, -287.00027, equals that of the C program compiled with `float`.
+  The double result is -287.000333, so the port prints three decimals, where the two
+  agree (for every n from 101 to 1500). The reference prints `%f`, six decimals.
+- `i - j` and `i + j` are `F32(i) - F32(j)` and `F32(i) + F32(j)`, exact below 2^24, so
+  the values are C's.
+- The matrices are arrays of a power-of-two number of cells (2^22 for n = 1500); the
+  reference allocates n rows of n.
+
+Expected output: the C reference's output at the same size (`-287.000333`, `clang -O3
+-march=native`), rounded to three decimals; a copy compiled with `float` gives
+-287.000275, which rounds the same.
+
+## primes
+
+Not in core: it duplicates the sieves elsewhere in the repository (`osprey/primes`,
+`awfy/sieve`). Find
+every prime below 5,000,000 whose decimal digits start with 32338: the sieve of Atkin up
+to the bound, a trie of the decimal digits of every prime found, then a breadth-first
+walk from the prefix's node collecting the primes below it, sorted. Prints `[323381,
+323383, 3233803, 3233809, 3233851, 3233863, 3233873, 3233887, 3233897]`. It follows
+`primes.cpp` (the Racket version, the functional one, has no toolchain here; the
+JavaScript one sorts its result as strings). Before the run it checks itself on
+find(100, 2) = [2, 23, 29], as the reference does. One search takes about 70 ms, so the
+program runs it 16 times (`16n * length(IO.args)`), each building its own sieve and trie,
+and prints the last result; the reference runs it once.
+
+State: the sieve is an `Array<U32>` of 0/1 cells (C++: `vector<bool>`) of the next power
+of two above the bound plus one (2^23 cells). A trie node is a `TNode{terminal, k0..k9}`
+record with one child slot per digit, `TLeaf` for no child (C++: an `unordered_map` from
+the digit character to a child pointer, allocated from a monotonic buffer); an insert
+rebuilds the path it walks. The BFS queue is a pair of lists. The sieve's loops are
+structural recursion on a `Nat` count; the BFS is a `while` loop and is `@unsafe`.
+Deviations:
+- The children are a ten-slot record indexed by the digit, where the reference hashes:
+  no hashing, and children visited in digit order rather than hash order (the result is
+  sorted either way).
+- Walking down the prefix drops the rest of the trie, which Bend frees node by node; C++
+  releases its monotonic buffer at the end of `find`.
+- A prime's digits are a list of `Nat` computed by division (C++: `std::to_string`); the
+  BFS carries each node's number, `10 * v + d`, rather than its prefix string, and does
+  not parse it back with `stoi`.
+- `step3`'s `x > y` test does not short-circuit: `3x^2 - y^2` is computed (it wraps when
+  x <= y) and the whole test evaluated, with the same result.
+- `to_list` walks the sieve from the top down, consing, and reads cell 4 once more than
+  needed; the reference walks up with `push_back`.
+
+Expected output: the C++ reference's output (`clang++ -O3 -march=native`, libc++).
