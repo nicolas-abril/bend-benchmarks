@@ -20,6 +20,7 @@ programs that make the quick set.
 | `seam-carve` | `seam-carve/SC.sml` | 100 seams of a generated 2658 x 593 image | `pano.ppm` (2658 x 593), `-num-seams 100` | 1.1 s | 0.3 s |
 | `fib` | `fib/fib.sml` | n = 42 | (not in `exp.json`; default `-N 39`) | 1.1 s | 0.23 s |
 | `parens` | `parens/main.sml`, `MkParens.sml` | 100,000,000 parens | (not in `exp.json`; default `-n 100000000`) | 0.51 s | 0.09 s |
+| `nqueens` | `nqueens/nqueens.sml`, mpllib `FuncSequence` | 13 x 13 board | `-N 13` | 1.5 s | 0.25 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -330,3 +331,25 @@ Deviations:
 - Size: `main.sml`'s default (the harness does not run `parens`).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.43 s.
+
+## `nqueens`
+
+Counts the solutions of the 13-queens problem with `nqueens.sml`'s `countSol`.
+The board is the list of the queens placed so far, (row, column) pairs;
+`search i b` tries every column `j` of row `i` and recurses on the ones no queen
+of `b` threatens (same row, column or diagonal). In rows 0 to 2 the columns are
+summed by `FuncSequence.reduce`, which halves its range and runs both halves in
+parallel down to single columns; from row 3 on by `FuncSequence.iterate`, a
+sequential left fold. Prints `N` and `result`, as `nqueens.sml` does.
+
+Deviations:
+- Rows, columns and the count are `U32`; the diagonal test `i - j = x - y`
+  is on wrapping `U32` differences, which are equal exactly when the integer
+  differences are.
+- The board is a Bend list of a `Data` pair type, shared, read only, by the
+  lanes that extend it.
+
+Size: the harness's `-N 13` (also `nqueens.sml`'s default).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the board a linked
+list on the stack) takes 0.40 s.
