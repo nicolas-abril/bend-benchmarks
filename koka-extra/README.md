@@ -507,3 +507,37 @@ total is 100 n. The order of the elements is checked as for `finger-tree`:
 the sum over the first round's 3n rotations of x (i + 1) is 2003001000 at
 n = 1000 in a variant of this port (compiled and on the interpreter), as in
 the std transcription.
+
+## binarytrees-fbip (not in core)
+
+`test/bench/koka/binarytrees-fbip.kk`; `reference/` also has
+`binarytrees.kk` and `binarytrees32.kk` (the same driver with the plain
+recursive `make`; not ported separately, the plain recursion is
+`clbg/binary-trees`), the C++, Haskell, OCaml, Java and Swift
+`binarytrees` from `test/bench/` (the Benchmarks Game program; they count
+2^k trees per depth, see below), and `binarytrees-check.py`, a Python
+transcription of the Koka driver written for this repository.
+
+The Benchmarks Game's binary-trees, with every tree built by `make-fbip`, a
+loop that goes down a left spine pushing `BuildRight` frames and back up
+building nodes (`BuildNode`), and counted by `checkv`, a loop over a visitor
+stack of right subtrees: neither uses the call stack.
+
+Size: N = 21, Koka's default (N is 20 plus the length of `IO.args`). Bend,
+one thread: 3.3 s (69 MB).
+
+Deviations:
+- Sequential. Koka runs each depth's count as a task and splits it into
+  eight sub-tasks (`psum-count`); the port runs the same nine sums one after
+  the other, so it builds the same trees.
+- Koka's `sum-count` folds over `count + 1` values (`fold(count + 1, ...)`
+  covers 0..count), so each depth builds 2^k + 9 trees, not the 2^k it
+  prints (eight parts of 2^k / 8 + 1 trees, and one of 1 tree). The port
+  does the same, so its checks are those of the Koka program, not of the
+  Benchmarks Game (65011991 at depth 4, not 65011712).
+- `make_fbip`, `checkv` and the functions above them are `@unsafe` (Koka
+  marks them `div`). Koka's `Done` is `Done0`.
+
+Expected output: `binarytrees-check.py 21` prints the same lines, and at
+N = 10 the port on the interpreter prints what `binarytrees-check.py 10`
+does.
