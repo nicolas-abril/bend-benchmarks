@@ -40,6 +40,7 @@ programs that make the quick set.
 | `grep-old` | `grep-old/Grep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | (not in `exp.json`) | 0.78 s | 0.15 s |
 | `random` | `random/random.sml` | 200,000,000 words | (not in `exp.json`; default `-N 1000000000`) | 0.52 s | 0.21 s |
 | `linefit` | `linefit/main.sml`, `MkLineFit.sml`, mpllib `OldDelayedSeq` | 250,000,000 points | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.21 s |
+| `linefit-opt` | `linefit-opt/main.sml`, `LineFit.sml`, mpllib `SeqBasis.reduce` | 250,000,000 points | `-n 500000000` | 0.55 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -908,5 +909,20 @@ Deviations:
 - Size: two and a half times `main.sml`'s default of 100,000,000 (the harness
   runs `linefit-opt` at 500,000,000, whose two arrays would take 4 GB here),
   so that one thread takes half a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
+
+## `linefit-opt`
+
+`linefit` written directly over `SeqBasis.reduce 5000 sumPair (0.0, 0.0) (0, n)
+(f o Seq.nth points)` (no `OldDelayedSeq`), the version the harness runs. The
+reduce of a delayed map in `linefit` is this same reduce, so the two ports run
+the same sums in the same trees and print the same; they differ only in the
+MaPLe sources they follow.
+
+Deviations: those of `linefit` (`F32`, two arrays for the points, the added
+`result` line and the `-check` line). Size: n = 250,000,000, half the harness's
+`-n 500000000`, whose two `F32` arrays of 2^29 slots would take 4 GB
+(`main.sml` defaults to 100,000,000).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
