@@ -1,0 +1,3 @@
+Using scene 'rgbbox' (-s to switch)
+image 1000 x 1000
+ppm6 2827848232

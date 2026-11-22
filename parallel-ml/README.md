@@ -34,6 +34,7 @@ programs that make the quick set.
 | `primes-segmented` | `primes-segmented/SegmentedPrimes.sml`, `TreeSeq.sml` | primes up to 300,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.60 s | 0.13 s |
 | `dense-matmul` | `dense-matmul/main.sml`, mpllib `TreeMatrix` | 1024 x 1024 | `-N 1024` | 0.89 s | 0.14 s |
 | `grep` | `grep/MkGrep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | `EE words256-shuffled.txt` | 0.79 s | 0.14 s |
+| `raytracer` | `raytracer/main.sml` | the rgbbox scene at 1000 x 1000 pixels | `-n 1000 -m 1000` | 1.0 s | 0.20 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -772,3 +773,32 @@ Deviations:
   pairs.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.31 s.
+
+## `raytracer`
+
+Troels Henriksen's ray tracer, `main.sml`, on its default `rgbbox` scene (400
+coloured, reflective spheres in four walls, `tabulate_2d` of 10 x 10 each) at
+1000 x 1000 pixels, as the harness runs it (`-n 1000 -m 1000`). `mk_bvh` builds
+the bounding volume hierarchy: at depth d the spheres are sorted with the
+program's list merge sort by axis d mod 3 of their box's `centre`, split into
+`n div 2` and the rest, and the two halves built in parallel when there are at
+least 100 (`ForkJoin.par`). `render` is a parallel loop over the pixels
+(`parfor 256`): pixel l traces one ray from the camera through
+`(l mod width, height - l div width)`, testing a subtree's box before its
+spheres and the right subtree only up to the left's hit, and following
+reflections up to depth 50. Prints `main.sml`'s scene line, then the size and a
+hash of the bytes `main.sml` writes with `-f` and `-ppm6`.
+
+Deviations:
+- `real` is `F32`; `Math.pi` is Base's `F32.pi`.
+- The image is written nowhere: added last lines give its size and a hash
+  (`h = h * 31 + byte`) of the P6 file `image2ppm6` would write (header, then
+  red, green and blue bytes per pixel), in place of `-f not passed, ...`. A
+  pixel is kept as one `U32` holding its three bytes.
+- The BVH is a Bend datatype shared by every lane of the render; the sort and
+  the BVH build are `@unsafe` (their recursion is on `List.take`/`List.drop`).
+- The `Scene BVH construction` and `Benchmark.run` timing lines are not printed.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same BVH from a
+stable insertion sort, which orders the spheres as the merge sort does) takes
+0.85 s.
