@@ -39,6 +39,7 @@ four kernels of the quick set.
 | `fdtd-2d` | `stencils/fdtd-2d` | NX, NY, TMAX = 1000, 1200, 500 (LARGE) | 20x30x20 / 60x80x40 / 200x240x100 / 1000x1200x500 / 2000x2600x1000 | 0.90 s | 0.35 s |
 | `heat-3d` | `stencils/heat-3d` | N = 120, TSTEPS = 500 (LARGE) | 10x20 / 20x40 / 40x100 / 120x500 / 200x1000 | 1.61 s | 0.42 s |
 | `nussinov` | `medley/nussinov` | N = 2500 (LARGE) | 60 / 180 / 500 / 2500 / 5500 | 1.07 s | 1.07 s |
+| `deriche` | `medley/deriche` | W, H = 7680, 4320 (EXTRALARGE) | 64x64 / 192x128 / 720x480 / 4096x2160 / 7680x4320 | 0.50 s | 0.6 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -484,3 +485,19 @@ Deviations:
 - `seq[i]` is computed at its use (`(i + 1) % 4`) rather than kept in an array of
   `char`; the same values.
 - The size is multiplied by the number of command-line words.
+
+## `deriche`
+
+Deriche's recursive edge-detection filter (alpha = 0.25): a causal and an
+anticausal second-order recursive filter along every row, their sum, then the
+same two filters down every column of that sum, and their sum again. The
+coefficients come from `expf` and `powf` of alpha. The image is `init_array`'s,
+`((313 i + 991 j) % 65536) / 65535`. Size W = 7680, H = 4320: PolyBench's
+EXTRALARGE (LARGE runs in 0.13 s in Bend); four 128 MB arrays.
+
+Deviations:
+- `c1` and `c2` are 1 and kept as a multiplication by 1.0, as in the C.
+- Bend's `F32.exp` and `F32.pow` compile to C's double `exp` and `pow` rounded
+  to float, where the reference calls `expf` and `powf`; the coefficients come out
+  the same (the outputs match).
+- The two sizes are multiplied by the number of command-line words.
