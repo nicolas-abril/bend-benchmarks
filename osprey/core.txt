@@ -1,0 +1,28 @@
+# One program per kind of work. Left out of core: coprime (gcd, as gcdsum),
+# digitsum (a digit loop, as collatz), factorial (the doubling multiply, as
+# powmod), and the forked ports other than the four below.
+ackermann/bend/ackermann.bend
+binarytrees/bend/binarytrees.bend
+coins/bend/coins.bend
+collatz/bend/collatz.bend
+exprtree/bend/exprtree.bend
+fib/bend/fib.bend
+gcdsum/bend/gcdsum.bend
+hanoi/bend/hanoi.bend
+isqrt/bend/isqrt.bend
+josephus/bend/josephus.bend
+listops/bend/listops.bend
+mutual/bend/mutual.bend
+nestedloop/bend/nestedloop.bend
+pascal/bend/pascal.bend
+powmod/bend/powmod.bend
+primes/bend/primes.bend
+tak/bend/tak.bend
+textstats/bend/textstats.bend
+wordfreq/bend/wordfreq.bend
+# forked: a parallel recursion, a parallel tree build (slower than sequential
+# today), and two divide-and-conquer sums
+fib/bend-par/fib.bend
+binarytrees/bend-par/binarytrees.bend
+pascal/bend-par/pascal.bend
+tak/bend-par/tak.bend

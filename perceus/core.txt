@@ -1,0 +1,6 @@
+# The five Perceus programs; the -unsafe spellings are the same work in Koka's shape.
+rbtree/main.bend
+rbtree-ck/main.bend
+deriv/main.bend
+cfold/main.bend
+nqueens/main.bend

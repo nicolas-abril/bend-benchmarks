@@ -1,0 +1,18 @@
+# Bend's own perf-gate suite: all 17 are core.
+bfs/main.bend
+editdist/main.bend
+gameoflife/main.bend
+hashmap/main.bend
+histogram/main.bend
+kmeans/main.bend
+lexer/main.bend
+mandelbrot/main.bend
+merkle/main.bend
+nbody/main.bend
+queens/main.bend
+raytrace/main.bend
+symreg/main.bend
+terrain/main.bend
+tree-bitonic/main.bend
+tree-matmul/main.bend
+tree-radix/main.bend

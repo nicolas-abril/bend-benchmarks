@@ -4,8 +4,12 @@
 # Builds every Bend program in this repository with a given bend2 checkout, runs it,
 # and checks its output against the expected.txt next to it.
 #
-# usage: run.py BEND2_CHECKOUT [--filter SUBSTRING] [--threads N] [--gpu on|off]
-#               [--cc "cc -std=c11 -O3 -w"] [--time] [--keep DIR] [--record]
+# usage: run.py BEND2_CHECKOUT [--set core|all] [--filter SUBSTRING] [--threads N]
+#               [--gpu on|off] [--cc "cc -std=c11 -O3 -w"] [--time] [--keep DIR] [--record]
+#   --set core      (default) only the programs listed in each suite's core.txt: one
+#                   program per kind of work, for quick testing. A suite with no
+#                   core.txt counts whole. --set all runs every program.
+#   --list          print the selected programs and exit.
 #   BEND2_CHECKOUT  a checkout of bendlang/bend (or a fork); bend2/main.ts is used.
 #   --threads N     runtime threads (default 1); --gpu on|off (default off).
 #   --time          also report instructions retired, cycles and peak memory
@@ -26,6 +30,27 @@ def programs():
                 out.append(os.path.join(dirpath, f))
     return sorted(out)
 
+def core_set():
+    # <suite>/core.txt: one program path per line, relative to the suite directory
+    # (for instance `fib/bend/fib.bend`); `#` starts a comment.
+    keep = set()
+    for suite in sorted(os.listdir(ROOT)):
+        d = os.path.join(ROOT, suite)
+        if not os.path.isdir(d) or suite.startswith(".") or suite in ("tools", "LICENSES"):
+            continue
+        f = os.path.join(d, "core.txt")
+        if not os.path.exists(f):
+            keep.add(suite + "/")
+            continue
+        for line in open(f):
+            line = line.split("#", 1)[0].strip()
+            if line:
+                keep.add(os.path.join(suite, line))
+    return keep
+
+def selected(rel, core):
+    return rel in core or any(k.endswith("/") and rel.startswith(k) for k in core)
+
 def expected_for(path):
     d = os.path.dirname(path)
     for p in [os.path.join(d, "expected.txt"), os.path.join(os.path.dirname(d), "expected.txt")]:
@@ -36,6 +61,8 @@ def expected_for(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("bend2")
+    ap.add_argument("--set", default="core", choices=["core", "all"])
+    ap.add_argument("--list", action="store_true")
     ap.add_argument("--filter", default="")
     ap.add_argument("--threads", default="1")
     ap.add_argument("--gpu", default="off")
@@ -48,10 +75,15 @@ def main():
     work = a.keep or tempfile.mkdtemp(prefix="bend-bench-")
     os.makedirs(work, exist_ok=True)
     tally = {}
-    for p in programs():
+    core = core_set() if a.set == "core" else None
+    chosen = [p for p in programs() if a.filter in os.path.relpath(p, ROOT)
+              and (core is None or selected(os.path.relpath(p, ROOT), core))]
+    if a.list:
+        print("\n".join(os.path.relpath(p, ROOT) for p in chosen))
+        print(f"{len(chosen)} programs ({a.set})")
+        return
+    for p in chosen:
         rel = os.path.relpath(p, ROOT)
-        if a.filter not in rel:
-            continue
         stem = os.path.join(work, rel.replace("/", "__")[:-5])
         r = subprocess.run(["bun", main_ts, p, "-o", stem + ".c"], capture_output=True, text=True, cwd=os.path.dirname(p))
         if r.returncode != 0 or not os.path.exists(stem + ".c"):

@@ -1,0 +1,1 @@
+# Respellings repeat programs that are in core already; none is core.
