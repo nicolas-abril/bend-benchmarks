@@ -42,6 +42,7 @@ programs that make the quick set.
 | `linefit` | `linefit/main.sml`, `MkLineFit.sml`, mpllib `OldDelayedSeq` | 250,000,000 points | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.21 s |
 | `linefit-opt` | `linefit-opt/main.sml`, `LineFit.sml`, mpllib `SeqBasis.reduce` | 250,000,000 points | `-n 500000000` | 0.55 s | 0.21 s |
 | `high-frag` | `high-frag/main.sml` | 100 trees of 1,000,000 leaves | (not in `exp.json`; default) | 1.0 s | 0.25 s |
+| `tinykaboom` | `tinykaboom/TinyKaboom.sml`, `main.sml`, mpllib `SeqBasis` | 10 frames of 100 x 100 pixels | `-width 100 -height 100 -frames 10 -fps 1` | 0.79 s | 0.15 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -946,3 +947,33 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, a `malloc` per node)
 takes 2.8 s.
+
+## `tinykaboom`
+
+`TinyKaboom.frame`, an exploding fireball (a port of ssloy's tinykaboom), for 10
+frames of 100 x 100 pixels at 1 frame per second, as the harness runs it
+(`-width 100 -height 100 -frames 10 -fps 1`). Each pixel's ray is sphere-traced,
+up to 64 steps of `max (d * 0.1) 0.1`, through a signed distance field: a sphere
+of radius `1.5 sin (t / 4)` displaced by fractal Brownian motion (four octaves
+of value noise, `hash n = frac (sin n * 43758.5453)`); a hit is lit by the
+field's normal (three more distance evaluations) and coloured by
+`palette_fire`, a miss is the sky colour. The frames are tabulated in parallel
+(`SeqBasis.tabulate 1`), and each frame's pixels in parallel
+(`SeqBasis.tabulate 10`). Prints `main.sml`'s lines (minus timings), then a
+`check` line.
+
+Deviations:
+- None in the arithmetic: the program computes in `Real32`, as the port does.
+  Base's `F32` functions are `(float)f((double)x)`; MaPLe's `Real32.Math` may
+  call the C library's float functions, which can differ in the last bit.
+- `Real32.round` rounds ties to even; the port does so by hand, since Base's
+  `F32.round` rounds them up.
+- No GIF is written (the harness passes no `-outfile`); an added last line,
+  `check`, hashes every frame's pixels (`h = h * 31 + byte`, red, green and
+  blue, frame by frame). A pixel is one `U32` holding its three bytes, and the
+  frames are one array rather than an array of arrays.
+- The duration line is printed as `frames ".00"`, which is
+  `Real.fmt (FIX (SOME 2))` of frames / fps at 1 frame per second.
+- Sizes: the command-line words multiply the frame count.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.74 s.

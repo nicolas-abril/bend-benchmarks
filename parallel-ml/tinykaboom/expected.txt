@@ -1,0 +1,8 @@
+width 100
+height 100
+fps 1
+frames 10
+(10.00 seconds)
+generating frames...
+no output file specified; use -outfile XXX.gif to see result
+check 2844381228
