@@ -28,6 +28,7 @@ four kernels of the quick set.
 | `atax` | `linear-algebra/kernels/atax` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.12 s | 0.07 s |
 | `bicg` | `linear-algebra/kernels/bicg` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.09 s | 0.10 s |
 | `mvt` | `linear-algebra/kernels/mvt` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.22 s | 0.45 s |
+| `doitgen` | `linear-algebra/kernels/doitgen` | NR, NQ, NP = 250, 220, 270 (EXTRALARGE) | 10x8x12 / 25x20x30 / 50x40x60 / 150x140x160 / 250x220x270 | 2.26 s | 2.60 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -314,3 +315,15 @@ Deviations:
 - `x1[i]` and `x2[i]` accumulate in locals, in the same order, and are written
   once. The transposed product is computed as `y_2[j] * A[j][i]`, the same value.
 - The size is multiplied by the number of command-line words.
+
+## `doitgen`
+
+The multiresolution analysis kernel: for each (r, q),
+`sum[p] = sum over s of A[r][q][s] * C4[s][p]` for every p, then
+`A[r][q][p] = sum[p]`. The data is `init_array`'s. Size NR, NQ, NP = 250, 220,
+270: PolyBench's EXTRALARGE (LARGE runs in 0.24 s in Bend).
+
+Deviations:
+- Each `sum[p]` accumulates in a local from 0, in the same order, and is written
+  once into the `sum` array, which is then copied back as in the C.
+- The three sizes are multiplied by the number of command-line words.
