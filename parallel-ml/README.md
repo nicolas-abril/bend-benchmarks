@@ -83,6 +83,7 @@ programs that make the quick set.
 | `tape-delay` | `tape-delay/main.sml`, mpllib `Signal`, `NewWaveIO` | 128,860,284 generated samples | (not in `exp.json`; a WAV file) | 0.7 s | 0.38 s |
 | `bfs-det-priority` | `bfs-det-priority/main.sml`, `PriorityBFS.sml` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.93 s | 1.55 s |
 | `range-tree` | `range-tree/RangeTree.sml`, `main.sml`, mpllib `AugMap` | 1,000,000 points, 50,000 queries | `-n 1000000 -q 1000000` | 2.8 s | 0.75 s |
+| `bfs-tree-entangled-fixed` | `bfs-tree-entangled-fixed/main.sml`, `NondetBFS.sml` | BFS with path lists on `randSymmGraph` of 2,000,000 vertices, degree 10 | (not in `exp.json`) | 1.15 s | 0.96 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2226,6 +2227,46 @@ x, and query bounds drawn from the same hashes as the points, some bounds
 equal a point's x, and `aug_project` leaves out the equal points on the far
 side of the node it stops at; the walk reproduces that.
 
+## `bfs-tree-entangled-fixed`
+
+A breadth-first search from vertex 0 that keeps every vertex's whole path to
+the source, with this directory's `NondetBFS.bfs`: the parents are an array of
+vertex list options (the source's `SOME []`, the rest `NONE`) next to a flag
+array `isVisited`. Rounds of `topDown` (`shouldProcessDense` is `false`) until
+the frontier is empty: a `SeqBasis.scan 10000` of the frontier's degrees, and
+`parVisitMany` (as in `bfs`) claims each neighbour u of a frontier vertex v by
+a compare-and-swap of `isVisited[u]` from 0 to 1; the winner sets `parent[u] =
+SOME (v :: parent of v)` (the new list shares v's) and writes u to the edge's
+slot, a loser -1; the next frontier is the slots that are not -1
+(`SeqBasis.filter 5000`). Prints `num vertices`, `num edges`, `visited` (the
+`SOME`s) and `max dist` (the longest list, `numHops` being a list's length),
+as `main.sml` does, and an added `check`.
+
+The graph is `randSymmGraph` at n = 2,000,000 and d = 10 (19,999,944
+directed edges, 9 rounds).
+
+Deviations:
+- The graph: as in `bfs` (`main.sml` reads a graph file; the benchmark is not
+  in `exp.json`), built in parallel in the program. The size is half of
+  `bfs`'s: the array of lists is an array of boxed values, and on one thread
+  the program takes about twice `bfs`'s time at the same size.
+- The parents are a Bend `Array` of `+Maybe<+List<U32>>`, read with
+  `Array.get` (which shares the list) and written with `Array.set`: only the
+  claim's winner writes a vertex's slot, and the frontier's slots are only read
+  in a round.
+- Which v wins a vertex's claim depends on the schedule, so the lists differ
+  between runs; their lengths do not, so the printed lines are deterministic.
+  The added last line, `check`, is the sum over all vertices v of `hash(v) *
+  (hops(v) + 1)`, hops being the list's length (-1 for `NONE`), taken in the
+  `max dist` reduce, whose encoding is `bfs`'s.
+- The `isVisited` flags are a `U32` array (MaPLe's `Word8`).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`, the claims in order, a list kept as its first vertex, the parent)
+takes 1.9 s, most of it the sort.
+
 ## Not ported
 
 - `gif-encode`: its `main.sml` is unfinished at 3831357ad8 (it stops at `val imageData =`, has no `.mlb`, and its `-width`/`-height` options have no default), so there is no program to port.
+- `bfs-tree-entangled`: its `NondetBFS` claims a vertex by a compare-and-swap on the array of parent lists itself (`vertex list option array`, `tryUpdateSome`); Base's atomics work on `Array<U32>` only, and moving the claim to a flag array is exactly `bfs-tree-entangled-fixed`, which is ported.
+- `connectivity`: it does not build at 3831357ad8: `connectivity.mlb` names `../ldd/LDD.sml`, which is not in the suite, `Connectivity.sml` calls `AdjInt.contract`, which mpllib 06b8a55d60 does not have, and `low-d-decomp/LDD.sml` (the likely `ldd/LDD.sml`) calls `AdjInt.edge_map` with an older signature.
