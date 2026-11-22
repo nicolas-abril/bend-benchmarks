@@ -7,3 +7,4 @@ spectral-norm/main.bend
 fasta/main.bend
 k-nucleotide/main.bend
 reverse-complement/main.bend
+pidigits/main.bend

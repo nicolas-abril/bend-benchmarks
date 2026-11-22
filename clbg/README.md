@@ -246,3 +246,56 @@ Expected output: the OCaml reference (`ocamlopt`) and the C reference
 through `clbg/digest.c`, print the two lines above. At n = 1000 the port prints
 `bytes 10245`, `fnv1a 3542197540`, the digest of the archive's `1000_out` (and
 the C fasta's output at 1000 is the archive's `revcomp-input1000.txt`).
+
+## pidigits
+
+Follows `pidigits.gcc` (C on GMP, by Mr Ledrug); `reference/` also has
+`pidigits.ghc` (Haskell on `Integer`, by Einar Karttunen, the 4-tuple form of
+the same spigot).
+
+Gibbons' unbounded spigot for pi, in the reference's form: three integers
+acc, den, num; for k = 1, 2, ...: acc = (acc + 2 num)(2k + 1), den = den (2k
++ 1), num = num k; if num <= acc and (3 num + acc) / den equals (4 num + acc) /
+den, that quotient is the next digit d, and acc = 10 (acc - d den), num =
+10 num. Digits are printed ten to a line, each line followed by `\t:` and the
+count.
+
+Size: N = 1000 digits (the Benchmarks Game prints 10,000). At 1000 digits the
+integers reach 37,000 bits (2,300 limbs) over 3,313 terms. Bend, one thread:
+1.1 s; the C reference on GMP: 0.01 s at 1000 (0.31 s at 10,000).
+
+The bignums, written for this port (the benchmark measures them):
+- A natural number is a `Big`, a list of 16-bit limbs held in `U32`s, least
+  significant first, normalized (no zero limb at the top; 0 is the empty
+  list). Lists, not Arrays: every operation is one walk from the least
+  significant limb, building the result as it goes, and the results are
+  fresh values (GMP updates in place).
+- `mul(a, k, c)` multiplies by a word below 2^16 (a limb times k plus a carry
+  fits a U32); `add` and `sub` carry and borrow limb by limb, `sub` keeping
+  the result normalized with `cons0`; `cmp` walks both from the bottom,
+  the highest differing limb deciding.
+- `acc` goes negative (after a digit is eliminated, and then for a few
+  terms), so it is an `Int`, a sign and a magnitude, with the three signed
+  operations the spigot needs: add a natural, multiply by a word, subtract
+  two naturals into a signed result. `den` and `num` stay natural.
+- The quotient `(n num + acc) / den` is found by repeated subtraction (at
+  most 16, fuel 16; the quotient is a digit, at most 9 here); GMP's
+  `mpz_tdiv_q` divides. The numerator is positive there (acc >= num > 0), so
+  truncation and floor agree.
+- A multiplier must be below 2^16: 2k + 1 is, up to k = 32767, which is
+  about 9,800 digits. The Benchmarks Game's 10,000 digits need k up to
+  33,200: past this port's range without wider limbs.
+
+Other deviations:
+- The reference prints each digit with `putchar`; the port collects the
+  output in a `String` (last character first) and writes it at the end.
+- The loop counts down a fuel of 10 N + 100 terms (the k-th term comes at
+  about 3.3 times the digits printed).
+- The reference does not finish a last line of fewer than ten digits (the
+  archive's `27_out` pads it; `pidigits.ghc` does); N is a multiple of 10
+  here, so the outputs agree.
+
+Expected output: the C reference built here against Homebrew's GMP and the
+Haskell reference (`ghc -O2`) both print the same 1000 digits; a Python
+transcription of the reference's loop on Python integers does too, and the
+Haskell reference prints the archive's `27_out` at 27.
