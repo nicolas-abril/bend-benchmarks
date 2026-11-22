@@ -3,3 +3,4 @@ mcss/main.bend
 tokens/main.bend
 quickhull/main.bend
 nearest-nbrs/main.bend
+triangle-count/main.bend

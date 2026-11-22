@@ -16,6 +16,7 @@ programs that make the quick set.
 | `tokens` | `tokens/tokens.sml`, mpllib `Tokenize` | 64,000,000 generated characters | `words256.txt` (154 MB) | 0.65 s | 0.22 s |
 | `quickhull` | `quickhull/main.sml`, `MkQuickhull.sml` | 20,000,000 points in a disc | `uniform-circle-20M` | 1.1 s | 0.19 s |
 | `nearest-nbrs` | `nearest-nbrs/main.sml`, mpllib `NearestNeighbors` | 2,000,000 points in a square | `uniform-circle-1M` | 0.8 s | 0.3 s |
+| `triangle-count` | `triangle-count/TriangleCount.sml` | `randSymmGraph` of 1,000,000 vertices, degree 10 | `rmat-1M-symm-bin` | 0.9 s | 0.2 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -220,3 +221,43 @@ Deviations:
   half a second.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
+
+## `triangle-count`
+
+Counts the triangles of a symmetric graph with `TriangleCount.triangle_count`: a
+parallel reduce (grain 100) over the vertices u; each takes its sorted neighbour
+list from u on (`bin_search`) and, in a parallel reduce (grain 100) over it,
+counts for each neighbour v > u the common neighbours above v
+(`intersection_count_thresh`). An intersection of two sorted lists is a merge
+count below 10,000 elements in all, a binary search of each element of the short
+list in the long one when the short one is under 10,000 / 64, and otherwise a
+split at the middle of the short list (its element searched in the long one)
+whose halves are counted in parallel. `bin_search` is the reference's, with its
+quirk: on a range of one element it answers that element's index whether or not
+the key is larger, so a threshold can let one element at or below v through, as
+in MaPLe. Prints `num vertices`, `num edges` and `num-triangles`, as `main.sml`
+does.
+
+The graph is mpllib's own generator, `AdjacencyGraph.randSymmGraph n d` (the
+one `main.sml` has commented out), at n = 1,000,000 and d = 10: edge i of
+`ceil(n d / 2)` joins `u = 2i div d` to `v = hash(i) mod (n - 1)` (moved up by
+one when not below u), taken in both directions, with duplicates removed and
+each vertex's neighbours sorted. It has 9,999,952 directed edges and 134
+triangles.
+
+Deviations:
+- The graph: the MaPLe harness reads `rmat-1M-symm-bin`, an R-MAT graph of
+  about a million vertices (a power-law graph with long neighbour lists and many
+  triangles), from a file; this port generates `randSymmGraph`'s uniform graph
+  instead, whose neighbour lists are short, so every intersection takes the
+  merge path. The parallel split of long intersections is ported but not
+  exercised at this input.
+- The graph is built sequentially, before the count, by counting degrees,
+  placing both directions of every edge, and sorting (insertion sort) and
+  deduplicating each list; `randSymmGraph` sorts the edge pairs with a
+  parallel mergesort and filters repeats. The result is the same graph. (MaPLe
+  times only the count; building takes about 0.1 s of the port's run.)
+- `Util.hash32` for `Util.hash`; vertex ids and counts are `U32`.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, building the graph
+with `qsort` as `randSymmGraph` does) takes 1.2 s, most of it the sort.
