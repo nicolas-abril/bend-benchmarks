@@ -202,3 +202,47 @@ Deviations:
 Expected output: the OCaml reference (`ocamlopt`) reading the C fasta
 reference's output at 250,000 prints the same lines (also at 1,000,000). At
 n = 1000 the port prints the archive's `1000_out`.
+
+## reverse-complement
+
+Follows `revcomp.ocaml-2.ocaml` (OCaml, by glacialthinker); `reference/` also
+has `revcomp.gcc-4.gcc` (C, by Bob W).
+
+Reads fasta's output one sequence at a time, its lines into a list (the last
+line first); then writes the header and walks the list, each line from its
+last letter to its first, writing each letter's upper-case complement (from
+a 256-entry table: A-T, C-G, M-K, R-Y, V-B, H-D, and the rest to
+themselves) into a line buffer of 60, which goes out with a newline in front
+when full.
+
+Size: the input is fasta's output at n = 5,000,000 (50,833,411 bytes); the
+output is as long. The Benchmarks Game reads fasta's output at 25,000,000; at
+5,000,000 the port's largest sequence already takes 400 MB as cons-list
+strings. Prints `bytes 50833411` and `fnv1a 2124125449`. Bend, one thread:
+0.56 s (peak 408 MB); the OCaml reference (`ocamlopt`, reading the input from
+a file): 0.16 s (47 MB).
+
+Deviations:
+- The input is generated in the program, not read from stdin, with fasta's
+  generator, selection and ALU repeat (the code of `clbg/fasta`): each
+  section's lines are generated and consed onto a list, the last line first,
+  as the reference's `rd` does with the lines it reads. A line is generated
+  letter by letter onto the front of a `String` and reversed once complete,
+  so the lines are the input's lines in their order. The headers are written
+  as the reference writes them, not generated and parsed.
+- The output is not written: the port prints the byte count and the 32-bit
+  FNV-1a hash of the bytes the reference writes, in the reference's order
+  (each full line of 60 is preceded by its newline; the header of the next
+  section by one), and `clbg/digest.c` computes the two numbers from the
+  reference's output. Each byte is hashed as it is put into the line buffer,
+  so the buffer itself is not kept: its column is.
+- A line is walked from its end by non-tail recursion over the `String`
+  (60 deep); the reference indexes its string from the end.
+- The complement table is an `Array<U32>` of 256 entries (the reference's
+  `Bytes`); the column wraps from 60 to 1 by arithmetic, not a branch.
+
+Expected output: the OCaml reference (`ocamlopt`) and the C reference
+(`cc -O3`), each reading the C fasta reference's output at 5,000,000 and piped
+through `clbg/digest.c`, print the two lines above. At n = 1000 the port prints
+`bytes 10245`, `fnv1a 3542197540`, the digest of the archive's `1000_out` (and
+the C fasta's output at 1000 is the archive's `revcomp-input1000.txt`).
