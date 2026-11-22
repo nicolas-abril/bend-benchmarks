@@ -27,6 +27,7 @@ four kernels of the quick set.
 | `3mm` | `linear-algebra/kernels/3mm` | NI, NJ, NK, NL, NM = 800, 900, 1000, 1100, 1200 (LARGE) | 16x18x20x22x24 / 40x50x60x70x80 / 180x190x200x210x220 / 800x900x1000x1100x1200 / 1600x1800x2000x2200x2400 | 1.76 s | 1.95 s |
 | `atax` | `linear-algebra/kernels/atax` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.12 s | 0.07 s |
 | `bicg` | `linear-algebra/kernels/bicg` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.09 s | 0.10 s |
+| `mvt` | `linear-algebra/kernels/mvt` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.22 s | 0.45 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -301,3 +302,15 @@ Deviations:
 - `q[i]` accumulates in a local and is written once; `s` starts from the zeros of
   a new array where the C writes them.
 - The two sizes are multiplied by the number of command-line words.
+
+## `mvt`
+
+Matrix-vector products with A and its transpose: `x1[i] += A[i][j] * y_1[j]`
+and `x2[i] += A[j][i] * y_2[j]` over j. The data is `init_array`'s. PolyBench
+dumps x1, then x2. Size N = 8000, twice EXTRALARGE (4000): the work is O(N^2),
+two passes over a 256 MB matrix, and runs in 0.22 s; memory sets the size.
+
+Deviations:
+- `x1[i]` and `x2[i]` accumulate in locals, in the same order, and are written
+  once. The transposed product is computed as `y_2[j] * A[j][i]`, the same value.
+- The size is multiplied by the number of command-line words.
