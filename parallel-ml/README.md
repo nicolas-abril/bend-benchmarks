@@ -1,0 +1,84 @@
+# The parallel ML benchmarks in Bend
+
+Ports of the benchmarks of MaPLe's suite, https://github.com/MPLLang/parallel-ml-bench
+(`mpl/bench/<name>/`, commit 3831357ad8d1e1929feea8c4d81443302cbc0698, MIT), with
+the parts of mpllib they use (https://github.com/MPLLang/mpllib at
+06b8a55d60aad20453d987bcbc79784807dda0ad, the version the suite's `mpl/sml.pkg` pins,
+MIT). Each port is the same algorithm as the MaPLe program and is parallel the way
+it is: every `ForkJoin.par` and every parallel loop of the reference is a parallel
+`let` in Bend, so the programs exercise Bend's scheduler. `core.txt` lists the eight
+programs that make the quick set.
+
+| port | MaPLe source | size (no arguments) | harness size (`exp.json`) | Bend, 1 thread | Bend, default threads |
+|---|---|---|---|---:|---:|
+| `msort` | `msort/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | `-N 20000000` | 1.9 s | 0.37 s |
+
+Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
+
+## Running
+
+    bun <bend2>/bend2/main.ts parallel-ml/msort/main.bend -o x.c
+    cc -std=c11 -O3 -w x.c -o x -lpthread
+    ./x +RTS --threads 1 --gpu off -RTS
+
+Run with no arguments: every size is multiplied by the number of command-line
+words (1 with no arguments), as in `perceus/`, so that no compiler sees a literal
+size and folds the work. A program prints the same at any thread count.
+
+## Expected outputs
+
+MaPLe and MLton are not installed on the machine these were made on, so no MaPLe
+program was run. For each program, `reference/c/main.c` is a second implementation,
+written from the SML for this repository: sequential C that follows the reference
+step by step (every `par` run in order) on the port's input. `expected.txt` is its
+output, and the Bend port prints the same. `reference/mpl/` holds the MaPLe
+benchmark's own sources and `../reference/mpllib/` the mpllib modules the ports
+follow, copied unchanged apart from a header.
+
+## Deviations shared by every port
+
+- Bend has no 64-bit integer, so the inputs that mpllib draws from `Util.hash64`
+  (a 64-bit hash) are drawn from a 32-bit hash, Wellons' `lowbias32`
+  (`x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16`).
+  Integers are `U32`.
+- Sizes come from the command line as above; the MaPLe programs read `-N` style
+  options.
+- MaPLe's arrays are shared by both sides of a fork, each side writing its own
+  slice. The ports do the same with Base's `@unsafe` `Array.fork` and
+  `Array.join` (as `bend-runtime/histogram` does): two handles to one array, each
+  side reading and writing only its own slots. Loops whose end is not a structure
+  the termination checker sees (a binary search, a partition loop, the size
+  splits of a divide and conquer) are `@unsafe` defs too. A Bend `match`
+  inspects only a parameter, so every test on a computed value is a small helper
+  def (`.at`, `.read`, `.pick` suffixes).
+- `Benchmark.run`'s timing lines (`warmup`, `average`, ...) are not printed; the
+  ports run the work once, as one MaPLe repetition does.
+
+## `msort`
+
+Sorts n = 20,000,000 integers, element i being `hash(i) mod n`, with mpllib's
+`Mergesort.sort`: the input is tabulated in parallel (grain 10,000), copied into
+the result array (`Util.foreach`, grain 4096) and sorted in place with a
+temporary array of the same size. `sortInPlace'` sorts the two halves in
+parallel into the temporary array (`writeSort`) and merges them back;
+`writeSort` sorts the halves in place in parallel and merges them into the
+temporary array. Runs of at most 1024 elements are sorted by mpllib's dual-pivot
+quicksort (`Quicksort.sortRange`, sequential at that size). `Merge.writeMerge` is
+the parallel merge: below 4000 elements a serial merge, else the middle element of
+the left run is placed by a binary search in the right run and the two sides are
+merged in parallel. Prints `N`, `Util.summarizeArraySlice 8` of the input and the
+result, as `msort.sml` does.
+
+Deviations:
+- The 32-bit hash (above); the elements are `U32`.
+- An added last line, `check`, a checksum of the whole result (`h = h * 31 + x`
+  over every element, wrapping), so that a wrong sort cannot pass on the eight
+  printed elements alone.
+- The arrays are Bend arrays of the next power of two above n, used up to n.
+- `insertSort` in the quicksort swaps with the two values it just compared rather
+  than reading them again; the same writes.
+- The MaPLe harness runs `-N 20000000`, the size here; `msort.sml` defaults to
+  100,000,000.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 1.05 s at this
+size.
