@@ -50,6 +50,7 @@ programs that make the quick set.
 | `linearrec-opt` | `linearrec-opt/main.sml`, `LinearRec.sml`, mpllib `SeqBasis.scan` | 100,000,000 pairs | (not in `exp.json`; default `-n 100000000`) | 0.71 s | 0.21 s |
 | `mcss-opt` | `mcss-opt/main.sml`, `MCSS.sml`, mpllib `SeqBasis.reduce` | 100,000,000 reals | `-n 500000000` | 0.74 s | 0.09 s |
 | `msort-int32` | `msort-int32/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 2.2 s | 0.36 s |
+| `ocaml-nbody` | `ocaml-nbody/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.0 s | 0.4 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1129,3 +1130,29 @@ power-of-two arrays). Size: 20,000,000, the harness's size for `msort`
 
 Reference: C (`reference/c/main.c`, `msort`'s check with this program's
 output, sequential, `cc -O2`) takes 1.1 s.
+
+## `ocaml-nbody`
+
+`main.sml`'s n-body simulation (a MaPLe version of an OCaml program,
+`ocaml-source.ml`), 1024 bodies for 500 steps of `dt = 0.01`, `main.sml`'s
+defaults and the harness's size for `ocaml-nbody-imm`. A step computes the new
+velocity of every body from all the others in parallel (`ForkJoin.parfor 20`;
+`mag = dt / (d2 * sqrt d2)`, `v = v - dx * m' * mag`), storing it in the body's
+mutable fields, then moves every body sequentially (`x = x + dt * vx`). The
+energy, before and after, is `SeqBasis.reduce 1 op+ 0.0` over the bodies of
+`0.5 m v^2` minus `m m' / d` to every later body, combined up the reduce's
+halving tree. `offset_momentum` sets body 0's velocity first. Prints the two
+energies.
+
+Deviations:
+- The input: `main.sml` draws the bodies from SML/NJ's `Random`
+  (`Random.rand (42, 15210)`, `randReal`), which is not in mpllib; the port
+  uses the generator `ocaml-nbody-imm/main.sml` keeps in a comment,
+  `randFloat seed bound = bound * (hash seed mod 10^9) / 10^9`, with seeds
+  `7i` to `7i + 6` for body i's seven fields, and `Util.hash32`. The three
+  n-body ports thus start from the same bodies and print the same lines.
+- `real` is `F32`, so the energies are float sums (printed by `F32.show`).
+- The bodies are seven `F32` arrays, one per field of the planet record (six of
+  them `real ref`s in `main.sml`).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.95 s.
