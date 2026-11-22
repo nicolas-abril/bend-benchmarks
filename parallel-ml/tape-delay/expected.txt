@@ -1,0 +1,5 @@
+delay 0.5s
+decay 0.2 (-14dB)
+use -output file.wav to hear results
+wav 257720612 bytes
+check 3841265462

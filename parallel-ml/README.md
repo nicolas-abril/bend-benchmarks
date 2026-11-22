@@ -80,6 +80,7 @@ programs that make the quick set.
 | `pure-skyline` | `pure-skyline/Skyline.sml`, `CityGen.sml`, mpllib `PureSeq` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
 | `bfs-det-dedup` | `bfs-det-dedup/main.sml`, `DedupBFS.sml`, `Dedup.sml`, mpllib `CountingSort` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.55 s | 1.09 s |
 | `reverb` | `reverb/main.sml`, mpllib `Signal`, `NewWaveIO` | 32,215,071 generated samples | `mangore-waltz.wav` (10,738,357 samples) | 1.3 s | 0.4 s |
+| `tape-delay` | `tape-delay/main.sml`, mpllib `Signal`, `NewWaveIO` | 128,860,284 generated samples | (not in `exp.json`; a WAV file) | 0.7 s | 0.38 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2117,6 +2118,28 @@ Deviations:
   a slot before it writes it, rather than into a new array.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 1.0 s.
+
+## `tape-delay`
+
+`main.sml`'s echo, mpllib's `Signal.delay 0.5 0.2` (its defaults), on a
+generated mono sound of 128,860,284 samples at 44.1 kHz (twelve times the
+length of `mangore-waltz.wav`). The echo is one comb filter, `delay'` at
+`D = round (0.5 * 44100) = 22050` samples with gain 0.2, `reverb`'s blocked
+parallel comb: strips of 600 columns in parallel, the blocks of 50 rows
+summarised in parallel, the summaries combed recursively, the blocks filled
+in parallel. Prints `main.sml`'s `delay`, `decay` and `use -output` lines,
+then the size and a hash of the WAV file `writeSound` writes with `-output`.
+
+Deviations:
+- Those of `reverb`: the sound is `reverb`'s generated white noise (`main.sml`
+  reads a WAV file named on the command line); `real` is `F32`; the added
+  `wav` and `check` lines hash the bytes `writeSound` would write; the
+  `read sound` timing line is not printed.
+- Size: twelve times the length of the harness's reverb input (the harness
+  does not run this program), since one comb is light work; the sequential
+  hash of the 258 MB file is a good part of the time.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.78 s.
 
 ## Not ported
 
