@@ -299,3 +299,33 @@ Expected output: the C reference built here against Homebrew's GMP and the
 Haskell reference (`ghc -O2`) both print the same 1000 digits; a Python
 transcription of the reference's loop on Python integers does too, and the
 Haskell reference prints the archive's `27_out` at 27.
+
+## binary-trees (not in core)
+
+Follows `binarytrees.gcc` (C, by Kevin Carson, `malloc`/`free` per node);
+`reference/` also has `binarytrees.ghc` (Haskell, by Don Stewart). Not in
+`core.txt`: `osprey/binarytrees` and `perceus/` already build and walk
+binary trees.
+
+Build and check (count the nodes of) a tree of depth N + 1; build a tree of
+depth N and keep it; for d = 4, 6, ..., N, build and check 2^(N - d + 4) trees
+of depth d, printing the count and the sum of the checks; then check the
+long-lived tree.
+
+Size: N = 21, the Benchmarks Game's size. N is 20 plus the length of
+`IO.args`. Bend, one thread: 2.1 s (69 MB); the C reference (`cc -O3`,
+`malloc`/`free`): 7.7 s; the Haskell reference (`ghc -O2`): 5.7 s.
+
+Deviations:
+- A leaf is a `Leaf` constructor where the C program has a node with two
+  NULL children; `check` counts nodes (a `Leaf` counts 0), so the numbers
+  are the same. `make` at depth 0 is a node of two leaves, as
+  `BottomUpTree(0)` is.
+- Nothing is freed explicitly: a tree is consumed by `check` (the C program
+  calls `DeleteTree`).
+- The output is built as a string per section and written with `IO.write`
+  (the reference prints each line as it goes).
+
+Expected output: the C reference (with `#include <malloc.h>` removed, for
+macOS) and the Haskell reference print the same lines at 21; at N = 10 the
+port (compiled and on the interpreter) prints the archive's `10_out`.
