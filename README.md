@@ -1,10 +1,16 @@
 # bend-benchmarks
 
 Benchmark programs for Bend (bend2), gathered in one place for measuring the
-compiler and runtime: Bend's own runtime suite, the Osprey compute kernels with
-their Bend ports, the Perceus set ported to Bend, and respelled versions of some
-of them. Every Bend program here builds with current bend2 and prints its
-expected output (last checked on bendlang/bend main 0e2f38f7, 2026-11-22: 73 of 73).
+compiler and runtime: Bend's own runtime suite, and Bend ports of the Osprey
+compute kernels, the Perceus set and the rest of Koka's benchmarks, Are We Fast
+Yet, kostya/benchmarks, the Computer Language Benchmarks Game, MaPLe's parallel
+ML suite and PolyBench/C. 230 Bend programs; each builds with current bend2 and
+prints its expected output (last checked on bendlang/bend main 0e2f38f7,
+2026-11-22: 230 of 230 at one thread, about 6 minutes of run time on an M4).
+
+`run.py` runs a core set of 76 by default: one program per kind of work, so that
+a test run stays short and does not repeat itself. Each suite's `core.txt` says
+which programs are core and why the others are left out; `--set all` runs all 230.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -12,19 +18,33 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 
 ## Layout
 
-| directory | what | Bend programs | references | origin |
+| directory | what | programs (core / all) | references | origin |
 |---|---|---:|---|---|
-| `bend-runtime/<name>/` | Bend's own runtime suite, the 17 programs the perf gate grades | 17 | twins in C, TypeScript, Lean (`main.c`, `main.ts`, `main.lean`) | bendlang/bend `bench/runtime`, Apache-2.0 |
-| `osprey/<name>/` | the 22 Osprey compute kernels | 22 sequential (`bend/`), 17 forked (`bend-par/`) | `reference/`: Osprey, Rust, C, OCaml, Haskell, and some C3, Odin, Mojo | references from Nimblesite/osprey (MIT); Bend ports and the C3 / Odin / Mojo references from korulang/koru-benchmarks (MIT) |
-| `perceus/<name>/` | the five Perceus paper programs (`rbtree`, `rbtree-ck`, `deriv`, `cfold`, `nqueens`), plus `rbtree-unsafe` and `rbtree-ck-unsafe`, Koka's own shape | 7 | `perceus/reference/<language>/`: Koka, C++, OCaml, Haskell, Swift, Java, Lean | ports written in the bend2 optimisation work; references from koka-lang/koka `test/bench`, Apache-2.0 |
-| `respelled/<name>/` | the same algorithms written the way current Bend reads best: `queens` (3 versions), and `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 10 | the original they respell | the bend2 optimisation work |
-| `tools/` | `run.py` (build, run and check everything), `import.py` (how the tree was imported) | | | this repository, MIT |
+| `bend-runtime/` | Bend's own runtime suite, the programs the perf gate grades | 17 / 17 | twins in C, TypeScript, Lean | bendlang/bend `bench/runtime`, Apache-2.0 |
+| `osprey/` | the 22 Osprey compute kernels: small recursive and loop kernels | 23 / 39 (22 sequential in `bend/`, 17 forked in `bend-par/`) | Osprey, Rust, C, OCaml, Haskell, some C3, Odin, Mojo | references from Nimblesite/osprey (MIT); Bend ports and C3 / Odin / Mojo from korulang/koru-benchmarks (MIT) |
+| `perceus/` | the five Perceus paper programs, plus two `-unsafe` spellings in Koka's shape | 5 / 7 | Koka, C++, OCaml, Haskell, Swift, Java, Lean | koka-lang/koka `test/bench`, Apache-2.0 |
+| `koka-extra/` | Koka's other benchmarks and the FP^2 fully-in-place programs: red-black deletion, sorts, splay and finger trees, zipper traversals | 5 / 17 | Koka and every other version in the Koka repository; C or Python transcriptions where none exists | koka-lang/koka `test/bench`, `test/fip`, `test/perf`, Apache-2.0 |
+| `awfy/` | Are We Fast Yet: the object-oriented macro benchmarks (Richards, DeltaBlue, CD, Havlak, JSON) and the micro ones | 6 / 14 | JavaScript (Richards and DeltaBlue not copied, licence unclear) | smarr/are-we-fast-yet; MIT, BSD-3, Apache-2.0 per program |
+| `kostya/` | kostya/benchmarks: a Brainfuck interpreter, Base64, JSON, matmul, primes | 2 / 5 | Haskell, OCaml, C, C++, JavaScript | kostya/benchmarks, MIT |
+| `clbg/` | the Computer Language Benchmarks Game, all ten programs | 6 / 10 | C, OCaml, GHC, Python; `float` copies of the C for the F32 ports | benchmarksgame-team/benchmarksgame, BSD-3 |
+| `parallel-ml/` | MaPLe's parallel ML suite: 81 of its 87 benchmarks (sorting, geometry, graphs, text, numerics, audio and image) | 8 / 81 | the MaPLe sources and mpllib; a sequential C version of each, which made `expected.txt` | MPLLang/parallel-ml-bench and mpllib, MIT |
+| `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
+| `respelled/` | programs from the suites above written the way current Bend reads best: `queens` (3 versions), `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 0 / 10 | the program they respell | the bend2 optimisation work |
+| `tools/` | `run.py` (build, run and check), `import.py` (how the first four suites were imported) | | | this repository, MIT |
+
+Each suite's `ORIGIN.md` gives the exact upstream commit and licence of every file,
+and its `README.md` lists, per program, the size it runs at, every deviation from
+the original and how `expected.txt` was checked. The ports in `koka-extra/`,
+`awfy/`, `kostya/`, `clbg/`, `parallel-ml/` and `polybench/` were written for this
+repository.
 
 ## Running
 
-    python3 tools/run.py ~/path/to/bend2-checkout                 # everything, one thread, GPU off
+    python3 tools/run.py ~/path/to/bend2-checkout                 # the 76 core programs, one thread, GPU off
+    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 230
     python3 tools/run.py ~/path/to/bend2-checkout --filter perceus --time
     python3 tools/run.py ~/path/to/bend2-checkout --threads 10 --gpu on
+    python3 tools/run.py ~/path/to/bend2-checkout --set all --list  # print the selection only
 
 `run.py` compiles each program to C with the checkout's `bend2/main.ts`, builds it
 with `cc -std=c11 -O3 -w` (the flags of `bend file.bend -o file`), runs it with
@@ -39,10 +59,16 @@ One program by hand:
     ./x +RTS --threads 1 --gpu off -RTS
 
 Sizes. The `bend-runtime` programs run at the size their header calls big. The
-`perceus` ports multiply every size by the length of `IO.args` (1 with no
-arguments), so that no compiler sees a literal size and folds the work; run them
-with no arguments. The `osprey` ports use fixed sizes and run for a few
+ports written for this repository (`perceus` and every suite after it in the table)
+take their size from `IO.args` (most multiply a base size by its length, which is
+1 with no arguments: the size `expected.txt` holds), so that no compiler
+sees a literal size and folds the work; run them with no arguments. They are sized
+to run for 0.5 to 3 s on one M4 thread (`kostya/bf` takes 5 s); each suite's README gives the upstream size
+next to the one used. The `osprey` ports use fixed sizes and run for a few
 milliseconds, so start-up (about 1 ms, 12M instructions) is a visible part of them.
+
+The parallel ports (`parallel-ml/`, `osprey/*/bend-par/`) are checked at 1 and at
+10 threads; `polybench/` and most other ports are sequential.
 
 ## Comparing with the references: what is not like for like
 
@@ -78,6 +104,35 @@ before drawing conclusions from a ratio to a reference:
 - `perceus/rbtree-ck`: the program keeps every fifth tree alive and nothing reads
   them; a compiler that drops dead values (bend2 draft #2223) removes what the
   program is built to stress.
+- Bend has no 64-bit float or integer. Every port of a `double` program computes in
+  F32, and its `expected.txt` comes from a `float` copy of the reference, so it
+  differs from the original's output: `clbg/mandelbrot` (762 of 36M pixels),
+  `clbg/spectral-norm` and `n-body` (printed to 5 and 4 decimals), `awfy/mandelbrot`
+  (18, not 191), `awfy/nbody`, `parallel-ml/linefit` (`correct? no`), all of
+  `polybench`. 64-bit hashes became 32-bit ones (`parallel-ml`: mpllib's own
+  `hash32`).
+- Outputs too big for `expected.txt` are printed as a byte count and FNV-1a hash:
+  `clbg/fasta`, `reverse-complement`, `mandelbrot`; `clbg/digest.c` computes the same
+  from a reference's output. `parallel-ml` and `polybench` print a hash of the
+  result where the original prints nothing checkable.
+- Inputs are generated in the program, not read: `clbg/k-nucleotide`,
+  `reverse-complement`, `regex-redux` (fasta's generator), `parallel-ml/tokens`,
+  `seam-carve` and the graph benchmarks (mpllib's generators, not the files MaPLe's
+  harness reads).
+- Some ports run below the upstream size, to stay near a second:
+  `clbg/fannkuch-redux` (11, not 12), `k-nucleotide`, `reverse-complement`,
+  `pidigits` (1,000 digits; its 16-bit-limb bignums reach about 9,800, not 10,000),
+  `n-body` (5M steps).
+- `clbg/pidigits` and `regex-redux` bring their own bignum and regex engine, written
+  in Bend; the references call GMP and a regex library.
+- `koka-extra`: Koka was not installed; each output was checked against the
+  repository's other-language versions or a C or Python transcription. Koka's
+  effect-handler benchmarks (`counter`, `mstate`) are not ported.
+- `parallel-ml`: MaPLe was not installed; each output was checked against a
+  sequential C version written from the SML. Scheduler findings from the ports
+  (round-based algorithms that do not speed up with threads, closures in hot loops)
+  are in its README.
+- `awfy/storage`, like `perceus/rbtree-ck`, builds a structure nothing reads.
 - The `osprey` Bend ports were written for bend 2.0.5 and some of their comments
   are stale (mutual recursion is allowed under `@unsafe`; `Nat` is still 48-bit).
 
