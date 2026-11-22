@@ -337,3 +337,36 @@ trees), as the port does compiled and on the interpreter. Because that count
 does not depend on the tree's shape, the transcription's `shape` mode (sum of
 key times depth over one tree of 100,000 keys) was compared with a variant of
 the port: both print 4250143808.
+
+## rbtree-clrs (not in core)
+
+`test/fip/src/rbtree/rbtree-fip-clrs.kk`, the FP^2 paper's own fully-in-place
+red-black tree (the algorithm of the paper, which the artifact calls
+`fip-clrs`); `reference/` also has the paper's C versions of Cormen et
+al.'s imperative algorithm (`rbtree-clrs.c`, `rbtree-clrs-full.c`) and its C++
+`std::map` version (`rbtree-stl.cpp`), with the same driver.
+
+`ins` walks down with a zipper as in `rbtree-fip`; `balance` then follows
+CLRS's insertion fix-up on the zipper: with a red parent and a red uncle,
+recolor and continue two levels up; with a black uncle, rotate (once or
+twice) and `rebuild` the rest of the path; the root is not recolored.
+10,000,000 / n times: insert n-1 down to 0 and count the true values.
+
+Size: n = 100,000, 100 trees, the paper's size. Prints `total: 1000000`.
+Bend, one thread: 1.6 s (8 MB); `rbtree-clrs.c` and `rbtree-clrs-full.c`
+(`cc -O3`): 0.60 s; `rbtree-stl.cpp`: 0.36 s.
+
+Deviations:
+- Koka's `is-red` tests on the uncle are patterns (a red uncle's case
+  first, then the general one).
+- The black-uncle cases that end in `match t` (the double rotations) are
+  helpers, `rot.rl` and `rot.lr`; Koka's match on `t` is partial (a `Leaf`
+  raises, which never happens), the helpers return a tree for it.
+- `ins` takes the comparison as a `Cmp` parameter, as in `rbtree-fip`;
+  Koka's `Done` is `Top`.
+
+Expected output: the C versions print `total: 1000000`. The tree's shape is
+checked against `rbtree-clrs.c`: the sum of key times depth over one tree is
+3773225458 at 100,000 keys and 4359318 at 1000 in both the C program
+(modified to print it) and a variant of the port (also on the interpreter,
+at 1000).
