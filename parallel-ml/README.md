@@ -85,6 +85,7 @@ programs that make the quick set.
 | `range-tree` | `range-tree/RangeTree.sml`, `main.sml`, mpllib `AugMap` | 1,000,000 points, 50,000 queries | `-n 1000000 -q 1000000` | 2.8 s | 0.75 s |
 | `bfs-tree-entangled-fixed` | `bfs-tree-entangled-fixed/main.sml`, `NondetBFS.sml` | BFS with path lists on `randSymmGraph` of 2,000,000 vertices, degree 10 | (not in `exp.json`) | 1.15 s | 0.96 s |
 | `interval-tree` | `interval-tree/IntervalTree.sml`, `main.sml` | 1,000,000 intervals, 50,000 stab queries | (not in `exp.json`; default `-n 1000000 -q 10000`) | 2.2 s | 0.32 s |
+| `interval-tree-old` | `interval-tree-old/new-main.sml`, `IntervalTree.sml`, mpllib `AugMap` | 1,000,000 intervals, 100 report-all queries | (not in `exp.json`; default `-n 1000000 -q 100`) | 1.1 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2312,6 +2313,40 @@ Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.17 s, but it
 counts with two binary searches per query (`#{k <= x} - #{v <= x}` over the
 sorted starts and ends), not a tree: it checks the counts, which do not depend
 on the tree.
+
+## `interval-tree-old`
+
+The older interval-tree benchmark: `interval-tree-old.mlb` builds
+`new-main.sml` with `IntervalTree.sml`, an `IntervalMap` over mpllib's `AugMap`
+(PAM) keyed by an interval's start, with the largest end as aug. n = 1,000,000
+intervals and q = 100 queries (`new-main.sml`'s defaults); interval i is
+`randSeg (2i)`, as in `interval-tree`, and query i is at `x = randRange 1 max
+(2n + i)`. `IntervalMap.interval_map` is `PAM.build`: the indices are sorted by
+start (mpllib's `Mergesort.sortInPlace`), the intervals gathered in that order
+(`Seq.map`), and `build_sorted` makes the weight-balanced (`WB 0.28`) tree from
+the middle out, its halves in parallel above 1000 intervals. A query (all
+`SeqBasis.tabulate 1`, in parallel) counts `report_all tree x`: `up_to x` keeps
+the intervals starting at most at x (joins down one path), and `aug_filter (fn
+e => e > x)` rebuilds the whole of that tree with `join` and `join2`, keeping
+the intervals that end after x, its two sides in parallel above 100 nodes (it
+does not prune by the aug). Prints what `new-main.sml` prints: n, q, and the
+total, minimum, rounded average and maximum of the counts.
+
+Deviations:
+- `Util.hash32` for `Util.hash64`, with an unsigned `mod`.
+- `ITree.id` (`~1073741824`) is 0 (the ends are all at least 1); the aug is
+  kept as in MaPLe but no query reads it.
+- `size_heavy` is the integer test of `range-tree` (`7 s1 >= 18 s2`, `s1 > 0`).
+- The tree is a Bend datatype (`Data`, shared by the query lanes). The sort
+  works on (start, index) pairs, two slots of one array, compared by start as
+  `PAM.build`'s indices are.
+- The `generated tree in`, `sorting time` and `from sorted time` lines and
+  `Benchmark.run`'s timings are not printed. `main.sml` in the same directory
+  (an older driver that `interval-tree-old.mlb` does not build) is not ported.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.17 s, with
+two binary searches per query over the sorted starts and ends (a different
+algorithm; it checks the counts, which do not depend on the tree).
 
 ## Not ported
 
