@@ -110,3 +110,49 @@ unrounded F32, printed with `F32.show`, is `1.2742225`, the `float` C
 program's 1.274222493 to F32 precision (also at N = 100, 1000 and 2000).
 At N = 100 the port prints `1.27422` and the archive's `100_out` is
 `1.274219991`.
+
+## fasta
+
+Follows `fasta.gcc` (C, by Paul Hsieh); `reference/` also has
+`fasta.ocaml-3.ocaml` (OCaml, by Troestler Christophe and others).
+
+Writes three DNA sequences in FASTA format with lines of 60 letters: `ONE`,
+2n letters cycling through the 287-letter ALU sequence; `TWO`, 3n letters drawn
+from the 15-letter IUB alphabet; `THREE`, 5n letters drawn from 4 letters with
+human frequencies. A draw steps the linear congruential generator `s = (s *
+3877 + 29573) mod 139968` (seed 42, carried from `TWO` into `THREE`) and finds
+the letter by a binary search over the cumulative probabilities.
+
+Size: n = 25,000,000, the Benchmarks Game's size (254,166,745 bytes of output).
+Prints `bytes 254166745` and `fnv1a 1001223121`. Bend, one thread: 1.3 s; the C
+reference (`cc -O3`) writing to `/dev/null`: 1.7 s.
+
+Deviations:
+- The output is not written. The port prints the byte count and the 32-bit
+  FNV-1a hash of the output it generates, and `clbg/digest.c` computes the
+  same two numbers from a reference's output (`./fasta 25000000 |
+  ./digest`). The output is 254 MB at this size, too large for an
+  `expected.txt`, and a size small enough to store would run for
+  milliseconds. Each letter is hashed as it is generated; the reference
+  collects a line in a buffer and `puts` it.
+- The generator and the search are in integers. The reference draws `r =
+  s / 139968` in double and compares it with cumulative probabilities summed
+  in double; the port compares `s` with integer thresholds, the count of
+  states `s` in 0..139967 for which the reference's `r` is below each
+  cumulative probability (computed once, in double, with the reference's
+  order of summation; for each cumulative probability those states are a
+  prefix of 0..139967, so the comparison is exact). Bend has no 64-bit float,
+  and in F32 the draws would differ near the boundaries.
+  `fasta.gcc-7.gcc` in the archive does the same with `float`
+  thresholds.
+- The alphabets are `Array<U32>` (thresholds, letter codes); ALU is an
+  `Array<U32>` of letter codes, and the repeat walks it with an index that
+  wraps at 287, where the reference prints the tail of the string from the
+  index and then the head.
+- The binary search counts down a fuel of 5 (15 entries need at most 4
+  halvings).
+
+Expected output: the C reference (`cc -O3`) and the OCaml reference
+(`ocamlopt`) print the archive's `1000_out` at n = 1000; at 25,000,000 both
+piped through `clbg/digest.c` print the two lines above. At n = 1000 the port
+prints `bytes 10245`, `fnv1a 1656148202`, the digest of `1000_out`.

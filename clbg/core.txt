@@ -4,3 +4,4 @@
 # bend-runtime/nbody).
 fannkuch-redux/main.bend
 spectral-norm/main.bend
+fasta/main.bend
