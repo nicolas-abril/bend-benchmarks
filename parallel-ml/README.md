@@ -23,6 +23,7 @@ programs that make the quick set.
 | `nqueens` | `nqueens/nqueens.sml`, mpllib `FuncSequence` | 13 x 13 board | `-N 13` | 1.5 s | 0.25 s |
 | `nqueens-simple` | `nqueens-simple/main.sml` | 13 x 13 board | (not in `exp.json`; default `-N 13`) | 1.5 s | 0.24 s |
 | `bignum-add` | `bignum-add/main.sml`, `MkAdd.sml`, `Bignum.sml` | two 100,000,000-digit bignums | (not in `exp.json`; default `-n 100000000`) | 0.97 s | 0.29 s |
+| `bignum-add-opt` | `bignum-add-opt/Add.sml`, `bignum-add/Bignum.sml` | two 100,000,000-digit bignums | `-n 500000000` | 0.77 s | 0.25 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -404,3 +405,23 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, adding with
 `SequentialAdd.sml`'s carry loop, which gives the same digits) takes 0.37 s.
+
+## `bignum-add-opt`
+
+The same addition as `bignum-add`, by `Add.add`, the hand-blocked version the
+harness runs: the same inputs (`bignum-add/Bignum.sml`'s `generate`), the digits
+cut into blocks of 10,000. The blocks fold their digit sums by
+`copy (a, b) = if b = 127 then a else b` in parallel (`SeqBasis.tabulate 1`),
+`SeqBasis.scan 5000` scans the 10,000 block carries (its blocked path: two
+blocks folded in parallel, their totals scanned, both written in parallel), and
+the blocks write their digits in parallel (`parfor 1`), digit i being
+`((carry >> 7) + x(i) + y(i)) mod 128`. A last carry above 127 adds a top digit 1.
+Prints `n`, as `main.sml` does.
+
+Deviations: as `bignum-add` (added result length and `check` lines, `U32`
+digits, the scan of the block totals sequential). Size: `main.sml`'s default of
+100,000,000; the harness runs `-n 500000000`, whose three arrays (rounded up to
+2^29 slots) do not fit the 6 GB this repository's runs allow.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, with
+`SequentialAdd.sml`'s carry loop) takes 0.39 s.
