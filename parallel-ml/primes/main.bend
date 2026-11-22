@@ -354,9 +354,11 @@ def filter.marked(+n: U32, t: Two) -> Res:
   Two{sp, fl} = t
   filter(n, fl)
 
+# sqrtPrimes first, then the flags (marked in parallel), then the sieve
 @unsafe
-def primes.sieve(+n: U32, fl: Array<U32>, r: Res) -> Res:
+def primes.sieve(+n: U32, r: Res) -> Res:
   Res{sp, +m} = r
+  fl = pfor(~Array<U32>, ~U32, ~mark.leaf, ~fork1, ~join1, U32.is_le((n + 1 : U32), 10000), 10000, 0, 0, (n + 1 : U32), Array.new(U32, depth((n + 1 : U32)), 1))
   filter.marked(n, pfor(~Two, ~U32, ~sieve.leaf, ~fork2, ~join2, U32.is_le(m, 1), 1, n, 0, m, Two{sp, fl}))
 
 # Real.floor (Math.sqrt (Real.fromInt n))
@@ -369,8 +371,7 @@ def primes.at(small: Bool, +n: U32) -> Res:
     case True{}:
       Res{Array.new(U32, 0n, 0), 0}
     case False{}:
-      +fl = pfor(~Array<U32>, ~U32, ~mark.leaf, ~fork1, ~join1, U32.is_le((n + 1 : U32), 10000), 10000, 0, 0, (n + 1 : U32), Array.new(U32, depth((n + 1 : U32)), 1))
-      primes.sieve(n, fl, primes(isqrt(n)))
+      primes.sieve(n, primes(isqrt(n)))
 
 # primes n: every prime up to (and including) n
 @unsafe
