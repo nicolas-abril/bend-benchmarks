@@ -30,6 +30,7 @@ four kernels of the quick set.
 | `mvt` | `linear-algebra/kernels/mvt` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.22 s | 0.45 s |
 | `doitgen` | `linear-algebra/kernels/doitgen` | NR, NQ, NP = 250, 220, 270 (EXTRALARGE) | 10x8x12 / 25x20x30 / 50x40x60 / 150x140x160 / 250x220x270 | 2.26 s | 2.60 s |
 | `cholesky` | `linear-algebra/solvers/cholesky` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.72 s | 0.48 s |
+| `ludcmp` | `linear-algebra/solvers/ludcmp` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.82 s | 0.60 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -342,3 +343,19 @@ initialisation costs more than the kernel, and LARGE takes about 6 s in Bend.
 Deviations:
 - As `lu`: `init_array`'s B is summed per element in a local and kept as the
   matrix; an entry the kernel reduces over k accumulates in a local.
+
+## `ludcmp`
+
+LU decomposition (as `lu`, with the running value `w` in a local, as `ludcmp.c`
+writes it), then `A x = b` by forward substitution (`y[i] = b[i] - sum of
+A[i][j] y[j]`) and back substitution (`x[i] = (y[i] - sum of A[i][j] x[j]) /
+A[i][i]`, from the last row up). The matrix is `init_array`'s, the same as `lu`'s;
+`b[i] = (i + 1) / n / 2.0 + 4`. PolyBench dumps x. Size N = 1000, as `lu`.
+
+Deviations:
+- As `lu`: `init_array`'s B is summed per element in a local and kept as the
+  matrix.
+- `b`, `y` and `x` are one array, N apart; `x` and `y` start from its zeros.
+- `init_array` computes `b[i]` in double (`/ 2.0 + 4`) and rounds it to float; the
+  port does it in F32. Halving is exact and the sum is rounded once either way, so
+  the values are the same.
