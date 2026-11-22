@@ -87,6 +87,7 @@ programs that make the quick set.
 | `interval-tree` | `interval-tree/IntervalTree.sml`, `main.sml` | 1,000,000 intervals, 50,000 stab queries | (not in `exp.json`; default `-n 1000000 -q 10000`) | 2.2 s | 0.32 s |
 | `interval-tree-old` | `interval-tree-old/new-main.sml`, `IntervalTree.sml`, mpllib `AugMap` | 1,000,000 intervals, 100 report-all queries | (not in `exp.json`; default `-n 1000000 -q 100`) | 1.1 s | 0.21 s |
 | `max-indep-set` | `max-indep-set/MIS.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | MIS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.69 s | 0.53 s |
+| `low-d-decomp` | `low-d-decomp/ldd-alt.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | LDD (b = 0.3) of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.18 s | 0.39 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2402,6 +2403,52 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`) takes 3.8 s, most of it the sort.
+
+## `low-d-decomp`
+
+A low-diameter decomposition with `LDD.ldd g 0.3` of `ldd-alt.sml` (the file
+`low-d-decomp.mlb` builds), over mpllib's `AdjInt` edge maps as in
+`max-indep-set`. `partition` shuffles the vertices (`Shuffle.shuffle`) and cuts
+them into pieces of `floor(e^(0.3 i))` vertices, the last one ending at n (52
+pieces at this size). In round i the unclaimed vertices of piece i start their
+own clusters (`SeqBasis.tabFilter 1000` of `initialize_cluster`, which sets a
+vertex's cluster and visited flag) and join the frontier
+(`VertexSubset.append`: a sparse subset grows by `Seq.append` until it passes
+the threshold `m div (20 (1 + m div n))`, then becomes dense); `edge_map`
+grows every cluster by one hop: on a sparse frontier `updatepar` claims each
+unvisited neighbour by a compare-and-swap of its visited flag and copies the
+cluster and parent, on a dense one each unvisited vertex takes its first
+frontier neighbour's cluster (`updateseq`). Prints `num vertices` and `num
+edges`, as `main.sml` does, and two added lines.
+
+The graph is `randSymmGraph` at n = 4,000,000 and d = 10, as in `bfs`. Its
+rounds are sparse but for three dense ones; 17 vertices start clusters.
+
+Deviations:
+- The graph: the MaPLe harness reads `rmat-10M-symm-bin`; this port generates
+  `randSymmGraph` (as in `bfs`), at 4 million vertices for the time on one
+  thread, built in parallel in the program.
+- `main.sml` prints nothing of the result (its `num clusters` reduce is
+  commented out), so the port adds that line, `num clusters` (a
+  `SeqBasis.reduce 10000` of `cluster[v] = v`), and `check`, the sum of
+  `hash(c)` over the cluster centres c, taken in the same reduce. In a sparse
+  round the cluster that claims a vertex depends on the schedule, so the
+  clusters and parents differ between runs; which vertices start clusters, and
+  when each vertex is claimed, do not, so both lines are deterministic.
+- `partition`'s piece sizes `Real.floor (Math.pow (Math.e, b * i))` are a
+  table of the 64 values computed in double (`F32` rounds seven of the first
+  52 differently).
+- A vertex's cluster and parent are one `U32` array of pairs (2v, 2v + 1)
+  rather than two arrays, so that the edge maps keep `max-indep-set`'s state
+  of four arrays; the visited flags are a `U32` array.
+- The shuffle: as in `max-indep-set`. The initial arrays (the flags, the
+  clusters and parents at n + 1, a dense frontier's zeros) are allocated so,
+  not tabulated in parallel.
+- The `parity check in`, `partition:` and per-round timing lines are not
+  printed.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`) takes 3.5 s, most of it the sort.
 
 ## Not ported
 
