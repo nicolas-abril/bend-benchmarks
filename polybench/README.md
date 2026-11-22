@@ -38,6 +38,7 @@ four kernels of the quick set.
 | `jacobi-2d` | `stencils/jacobi-2d` | N = 1300, TSTEPS = 500 (LARGE) | 30x20 / 90x40 / 250x100 / 1300x500 / 2800x1000 | 0.93 s | 0.25 s |
 | `fdtd-2d` | `stencils/fdtd-2d` | NX, NY, TMAX = 1000, 1200, 500 (LARGE) | 20x30x20 / 60x80x40 / 200x240x100 / 1000x1200x500 / 2000x2600x1000 | 0.90 s | 0.35 s |
 | `heat-3d` | `stencils/heat-3d` | N = 120, TSTEPS = 500 (LARGE) | 10x20 / 20x40 / 40x100 / 120x500 / 200x1000 | 1.61 s | 0.42 s |
+| `nussinov` | `medley/nussinov` | N = 2500 (LARGE) | 60 / 180 / 500 / 2500 / 5500 | 1.07 s | 1.07 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -464,3 +465,22 @@ Deviations:
 - A sweep carries `A[k-1]` and `A[k]` in locals and reads five new points per
   cell; the values read are the same.
 - Both sizes are multiplied by the number of command-line words.
+
+## `nussinov`
+
+Nussinov's RNA folding dynamic program on PolyBench's integer table (`int` is its
+default type for this kernel): for i from the last base down and `j > i`,
+`table[i][j]` is the max of `table[i][j-1]`, `table[i+1][j]`,
+`table[i+1][j-1]` (plus 1 when bases i and j match and `i < j - 1`) and
+`table[i][k] + table[k+1][j]` for `i < k < j`. The sequence is
+`seq[i] = (i + 1) % 4`. PolyBench dumps the upper triangle (`j >= i`). Size
+N = 2500: PolyBench's LARGE, its default.
+
+Deviations:
+- Values are `U32` (PolyBench: `int`); they stay below N, so the maxima are the
+  same. The reference is built without a `DATA_TYPE` flag, so as `int`, and
+  hashes the values themselves.
+- The running max is a local, written once per cell.
+- `seq[i]` is computed at its use (`(i + 1) % 4`) rather than kept in an array of
+  `char`; the same values.
+- The size is multiplied by the number of command-line words.
