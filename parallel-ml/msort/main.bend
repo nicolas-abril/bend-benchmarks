@@ -37,13 +37,15 @@ def flip(p: Array<U32> & Array<U32>) -> Array<U32> & Array<U32>:
 # Input
 # -----
 
-# A 32-bit integer hash (Wellons' lowbias32) in place of mpllib's hash64.
-def hash(+x: U32) -> U32:
-  +a = (x .^. U32.shrn(x, 16n) : U32)
-  +b = (a * 2146121005 : U32)
-  +c = (b .^. U32.shrn(b, 15n) : U32)
-  +d = (c * 2221713035 : U32)
-  (d .^. U32.shrn(d, 16n) : U32)
+# mpllib's Util.hash32 (Bob Jenkins' 32-bit integer hash; Util.hash on 32-bit
+# ints), in place of the 64-bit Util.hash64.
+def hash(+a0: U32) -> U32:
+  +a1 = (a0 + 2127912214 + U32.shln(a0, 12n) : U32)
+  +a2 = ((a1 .^. 3345072700) .^. U32.shrn(a1, 19n) : U32)
+  +a3 = (a2 + 374761393 + U32.shln(a2, 5n) : U32)
+  +a4 = ((a3 + 3550635116) .^. U32.shln(a3, 9n) : U32)
+  +a5 = (a4 + 4251993797 + U32.shln(a4, 3n) : U32)
+  ((a5 .^. 3042594569) .^. U32.shrn(a5, 16n) : U32)
 
 def elem(+n: U32, +i: U32) -> U32:
   (hash(i) % n : U32)

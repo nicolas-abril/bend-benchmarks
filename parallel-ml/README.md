@@ -37,10 +37,11 @@ follow, copied unchanged apart from a header.
 
 ## Deviations shared by every port
 
-- Bend has no 64-bit integer, so the inputs that mpllib draws from `Util.hash64`
-  (a 64-bit hash) are drawn from a 32-bit hash, Wellons' `lowbias32`
-  (`x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16`).
-  Integers are `U32`.
+- Bend has no 64-bit integer, so the inputs that MaPLe draws from
+  `Util.hash64` (a 64-bit hash) or `Util.hash` (which is `hash64` on MaPLe's
+  64-bit `int`) are drawn from `Util.hash32`, the 32-bit hash mpllib itself uses
+  for `Util.hash` when `int` is 32 bits, and reduced with an unsigned `mod`.
+  Integers are `U32` where they cannot go negative.
 - Sizes come from the command line as above; the MaPLe programs read `-N` style
   options.
 - MaPLe's arrays are shared by both sides of a fork, each side writing its own
@@ -70,7 +71,7 @@ merged in parallel. Prints `N`, `Util.summarizeArraySlice 8` of the input and th
 result, as `msort.sml` does.
 
 Deviations:
-- The 32-bit hash (above); the elements are `U32`.
+- `Util.hash32` for `hash64` (above); the elements are `U32`.
 - An added last line, `check`, a checksum of the whole result (`h = h * 31 + x`
   over every element, wrapping), so that a wrong sort cannot pass on the eight
   printed elements alone.

@@ -2,7 +2,7 @@
 // A second, sequential implementation of MPLLang/parallel-ml-bench @ 3831357ad8,
 // mpl/bench/msort/msort.sml (with mpllib @ 06b8a55d60's Mergesort, Merge,
 // BinarySearch and Quicksort), written from the SML to check the Bend port:
-// same input (the port's 32-bit hash), same algorithm, every `par` run in order.
+// same input (mpllib's 32-bit hash), same algorithm, every `par` run in order.
 // expected.txt is its output. Licence: MIT (LICENSES/this-repo-MIT).
 // usage: main [N]   (default 20000000)
 #include <stdio.h>
@@ -10,9 +10,15 @@
 #include <stdint.h>
 
 typedef uint32_t u32;
-static u32 hash(u32 x) {
-  x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
-  return x;
+// mpllib's Util.hash32 (Util.hash on 32-bit ints)
+static u32 hash(u32 a) {
+  a = (a + 0x7ed55d16u) + (a << 12);
+  a = (a ^ 0xc761c23cu) ^ (a >> 19);
+  a = (a + 0x165667b1u) + (a << 5);
+  a = (a + 0xd3a2646cu) ^ (a << 9);
+  a = (a + 0xfd7046c5u) + (a << 3);
+  a = (a ^ 0xb55a4f09u) ^ (a >> 16);
+  return a;
 }
 
 // Quicksort.sortRange, sequential (n <= 1024 < grainsize)
