@@ -16,6 +16,7 @@ four kernels of the quick set.
 | `seidel-2d` | `stencils/seidel-2d` | N = 1000, TSTEPS = 200 | 40x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 1.23 s | 1.11 s |
 | `correlation` | `datamining/correlation` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 0.79 s | 0.83 s |
 | `covariance` | `datamining/covariance` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 1.09 s | 1.17 s |
+| `gemm` | `linear-algebra/blas/gemm` | NI, NJ, NK = 1000, 1100, 1200 (LARGE) | 20x25x30 / 60x70x80 / 200x220x240 / 1000x1100x1200 / 2000x2300x2600 | 0.46 s | 0.11 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -145,3 +146,15 @@ Deviations:
 - The sums that the C accumulates in `mean[j]` and `cov[i][j]` accumulate in a
   local from 0, in the same order, and are written once.
 - Both sizes are multiplied by the number of command-line words.
+
+## `gemm`
+
+`C = alpha * A * B + beta * C` (alpha = 1.5, beta = 1.2): each row of C is scaled
+by beta, then for each k, `C[i][j] += alpha * A[i][k] * B[k][j]` along the row,
+in `gemm.c`'s loop order. The matrices are `init_array`'s. Size NI = 1000,
+NJ = 1100, NK = 1200: PolyBench's LARGE, its default. The C time is short because
+clang vectorises the row loop.
+
+Deviations:
+- `alpha * A[i][k]` is computed once per k rather than once per j; the same value.
+- The three sizes are multiplied by the number of command-line words.
