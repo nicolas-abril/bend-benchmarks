@@ -46,6 +46,7 @@ programs that make the quick set.
 | `pure-msort` | `pure-msort/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.3 s | 0.19 s |
 | `ocaml-mandelbrot` | `ocaml-mandelbrot/main.sml`, mpllib `SeqBasis` | an 8000 x 8000 bitmap | (not in `exp.json`; default `-w 16000`) | 2.3 s | 0.42 s |
 | `pure-msort-int32` | `pure-msort-int32/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.1 s | 0.19 s |
+| `linearrec` | `linearrec/main.sml`, `MkLinearRec.sml`, mpllib `OldDelayedSeq` | 100,000,000 pairs | `-n 200000000` | 0.71 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1043,3 +1044,29 @@ line. Size: 10,000,000, a tenth of the default.
 
 Reference: C (`reference/c/main.c`, `pure-msort`'s, run with its `int32`
 argument) takes 0.98 s.
+
+## `linearrec`
+
+The linear recurrence over n = 100,000,000 pairs (x, b) = (1.0, 1.0), as
+`MkLinearRec(OldDelayedSeq)` computes it, the version `linearrec.mlb` builds: an
+inclusive scan with `combine ((x1, y1), (x2, y2)) = (x1 x2, y1 x2 + y2)` from
+`(1.0, 0.0)`, then `map #2`. The input is tabulated in parallel (grain 5000);
+`OldDelayedSeq.scanIncl` cuts it into blocks of 10,000, folds the blocks in
+parallel (`tabulate 1`), scans the 10,000 block sums with `SeqBasis.scan 5000`
+(above its grain: block sums of 5000 in parallel, a scan of those two,
+both blocks scanned in parallel), and `toArraySeq` writes each block's
+inclusive prefixes, `#2` of each, in parallel (`parfor 1`). Prints `n` and
+`result`, the last element, as `main.sml` does.
+
+Deviations:
+- `F32` for `real`: the prefixes are counts, exact up to 2^24; past it every
+  block's fold and the scan round, so the last element is 99,990,000, not
+  100,000,000 (the C check computes the same floats).
+- An array of pairs is one `F32` array, pair i at 2i and 2i + 1, the layout
+  MLton gives an array of tuples of reals.
+- An added last line, `check`, a hash of the bits of every element of the
+  result (`h = h * 31 + bits`).
+- Size: `main.sml`'s default of 100,000,000; the harness runs `-n 200000000`,
+  whose arrays would take 3 GB here.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.38 s.
