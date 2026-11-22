@@ -66,6 +66,7 @@ programs that make the quick set.
 | `dedup` | `dedup/dedup.sml`, mpllib `CountingSort`, `Tokenize` | the 8,000,000 tokens of 96,000,000 generated characters | `words256-shuffled.txt --verbose --no-output` | 2.2 s | 0.37 s |
 | `seam-carve-index` | `seam-carve-index/SCI.sml`, `VerticalSeamIndexMap.sml`, `main.sml` | the index of 200 seams of a generated 2658 x 593 image | (not in `exp.json`; default `-num-seams 100`) | 0.95 s | 0.5 s |
 | `msort-strings` | `msort-strings/msort.sml`, mpllib `Mergesort` | 4,129,984 generated words | `words64.txt` (4,129,984 words) | 1.8 s | 0.41 s |
+| `bfs` | `bfs/main.sml`, `NondetBFS.sml`, mpllib `SeqBasis`, `AdjacencyGraph` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin --no-dir-opt` | 1.28 s | 0.85 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1605,6 +1606,69 @@ Size: the number of words of the harness's `words64.txt`.
 
 Reference: C (`reference/c/main.c`, `msort`'s with the string compare,
 sequential, `cc -O2`) takes 0.89 s.
+
+## `bfs`
+
+A breadth-first search from vertex 0 with `NondetBFS.bfs`, as the harness runs
+it (`--no-dir-opt`, so every round is `topDown`). A round scans the frontier's
+degrees (`SeqBasis.scan 10000`), and `parVisitMany` visits the frontier's
+out-edges: it halves the edge range, finding the frontier vertex of the middle
+edge with `OffsetSearch.search` and visiting both halves in parallel, down to
+10,000 edges, which `visitMany` walks in order. Each neighbour u is claimed by
+reading its parent and, when it is -1, a compare-and-swap of it from -1 to the
+frontier vertex (`Concurrency.casArray`; Base's `Array.atomic.cas` here); the
+edge's slot gets u, or -1 when the claim fails, and the next frontier is the
+slots that are not -1 (`Seq.filter`, `SeqBasis.filter 5000`). Prints `num
+vertices`, `num edges`, `visited` (a `SeqBasis.reduce 10000` over the parents)
+and `max dist` (a `SeqBasis.reduce 100` of `numHops`, which follows the parent
+chain), as `main.sml` does, and an added `check`.
+
+The graph is mpllib's `AdjacencyGraph.randSymmGraph n d` at n = 4,000,000 and
+d = 10 (edge i of `ceil(n d / 2)` joins `u = 2i div d` to `v = hash(i) mod
+(n - 1)`, moved up by one when not below u, in both directions, without
+duplicates, each list sorted): 39,999,948 directed edges. The search takes 10
+rounds; its largest frontiers are 2.4 and 1.0 million vertices.
+
+Deviations:
+- The graph: the MaPLe harness reads `rmat-10M-symm-bin`, an R-MAT graph of
+  about 10 million vertices, from a file. An R-MAT graph has a power-law degree
+  distribution (a few vertices with huge lists, many with one or two) and a
+  small diameter; `randSymmGraph`'s graph is uniform (every vertex has 5 edges
+  of its own plus about 5 from others, and the lists are short), so no vertex
+  is heavy enough for `parVisitMany`'s split inside one list to matter, and the
+  search takes 10 rounds. The size is scaled to 4 million vertices for the
+  time on one thread.
+- The graph is built in the program, in parallel, before the search, by
+  counting: the degrees (a `parfor 10000` over the edges with
+  `Array.atomic.add`), their scan, both directions of every edge placed in its
+  list (a `parfor 10000`, one fetch-and-add per slot), each list sorted
+  (insertion sort) and its distinct values counted (a `parfor 1000` over the
+  vertices), the counts scanned, and the lists copied without repeats (a
+  `parfor 1000`). `randSymmGraph` sorts the edge pairs with a parallel
+  mergesort and filters the repeats; the result is the same graph. (MaPLe
+  times only the search; here the build takes about 0.9 s of the 1.28 s on one
+  thread and 0.26 s on the default thread count, the search the rest.)
+- Which frontier vertex wins the race for a neighbour's parent depends on the
+  schedule, so the parent array differs between runs and thread counts (as in
+  MaPLe); the next frontier's order does too. Every vertex's hop count does not
+  (its parent is always a vertex of the previous round), so the printed lines
+  are deterministic: `visited`, `max dist`, and the added last line `check`,
+  the sum over all vertices v of `hash(v) * (hops(v) + 1)` (0 for an unvisited
+  vertex), taken in the same reduce as `max dist`.
+- `maxHops` keeps a hop count h as h + 3 so that the identity `~3` is 0 and
+  the reduce is an unsigned max; `numHops`'s -1 and -2 are 4294967295 and
+  4294967294. The parents are `U32`, -1 being 4294967295.
+- The parallel frontier rounds do not speed the search up on this machine: it
+  takes about 0.4 s on one thread and about 0.5 s on ten (measured by
+  replacing the search with nothing). Single rounds measured alone do scale
+  (the big round's visit and filter take 0.19 s on one thread and 0.07 s on
+  ten, and a round on a frontier of random vertices 0.25 s and 0.13 s); a chain
+  of rounds does not, for a reason not found here.
+- `Benchmark.run`'s `sparse <time>` line per round is not printed (a timing).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, building the graph
+with `qsort` as `randSymmGraph` does, the claims in order) takes 3.5 s, most of
+it the sort.
 
 ## Not ported
 
