@@ -57,6 +57,7 @@ programs that make the quick set.
 | `sparse-mxv-opt` | `sparse-mxv-opt/main.sml`, `SparseMxV.sml`, mpllib `SeqBasis` | 2,000,000 rows of 100 | `-n 200000000` | 0.50 s | 0.20 s |
 | `ocaml-nbody-packed` | `ocaml-nbody-packed/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.3 s | 0.65 s |
 | `ocaml-game-of-life` | `ocaml-game-of-life/main.sml` | 100 steps on a 1024 x 1024 board | `-n_times 100 -board_size 1024` | 2.1 s | 0.5 s |
+| `ocaml-game-of-life-pure` | `ocaml-game-of-life-pure/main.sml`, mpllib `PureSeq` | 100 steps on a 1024 x 1024 board | (not in `exp.json`; default `-n_times 2 -board_size 1024`) | 1.9 s | 0.4 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1297,3 +1298,23 @@ Deviations:
   a dead cell and a black one for a live cell).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.26 s.
+
+## `ocaml-game-of-life-pure`
+
+`ocaml-game-of-life` over immutable sequences: each step tabulates a new board
+(`PureSeq.tabulateG (max 1 (5000 div 1024))` over the rows, 4 rows a leaf, and
+`PureSeq.tabulate` over a row, sequential since its grain of 5000 exceeds a
+row) from the old one, which is dropped. The neighbourhood here is the eight
+neighbours of a cell (`ocaml-game-of-life` adds the cell itself). The board
+starts as `hash (i * 1024 + j) mod 2`, 1024 x 1024, for 100 steps. Prints
+`n_times`, `board_size` and the `use -output XXX.ppm` line, then `ppm`, a hash
+of the PPM file `main.sml` writes with `-output`, as `ocaml-game-of-life` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash`; boards are flat row-major arrays, a fresh one
+  each step; an out-of-range index is tested rather than caught.
+- Size: 100 steps, `ocaml-game-of-life`'s harness size (`main.sml` defaults to
+  2 steps; the harness does not run this program).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, two boards in
+turn) takes 0.24 s.

@@ -1,0 +1,4 @@
+n_times 100
+board_size 1024
+use -output XXX.ppm to see result
+ppm 3534168805
