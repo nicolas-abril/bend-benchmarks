@@ -75,6 +75,7 @@ programs that make the quick set.
 | `pure-nn` | `pure-nn/nn.sml`, mpllib `PureSeq`, `CountingSort` | 2,000,000 points in a square | (not in `exp.json`; default `-N 1000000`) | 0.77 s | 0.20 s |
 | `to-gif` | `to-gif/main.sml`, mpllib `GIF`, `SeqBasis` | a generated 2658 x 2372 image | (not in `exp.json`; a PPM file) | 1.5 s | 0.74 s |
 | `dedup-entangled` | `dedup-entangled/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 1.5 s | 0.24 s |
+| `skyline` | `skyline/Skyline.sml`, `CityGen.sml`, `main.sml` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1953,6 +1954,42 @@ phase-concurrent table), so the output is deterministic.
 
 Reference: C (`reference/c/main.c`, sequential, the keys inserted in order,
 `cc -O2`) takes 0.33 s.
+
+## `skyline`
+
+The skyline of a city of n = 2,000,000 buildings (seed 15210, grain 1000), by
+`Skyline.skyline` over `CityGen.city`. The city: the 2n x coordinates are a
+Knuth shuffle of `[0, 2n)` (sequential, drawing from `FastHashRand`), and
+building i spans `xs[2i]` to `xs[2i + 1]` with a height drawn from a range set
+by its width (`makeBuilding`, tabulated in parallel, grain 5000). The skyline
+halves the buildings down to one (`[(l, h), (r, 0)]`), the two halves in
+parallel above 1000 buildings, and `combine`s the two skylines: `Seq.map`
+marks the points of each (`(x, SOME y, NONE)` and `(x, NONE, SOME y)`),
+`Merge.merge` merges them by x (in parallel above 4000 points: the middle of
+the left run placed by `BinarySearch.search`), `Seq.scanIncl copyFused` (a
+blocked `SeqBasis.scan 5000`) carries the last left and right heights forward,
+and `Seq.map squish` takes the larger. A final `Seq.filterIdx` (`SeqBasis.filter
+5000`) drops the points that repeat the height before them. Prints what
+`main.sml` prints (`size`, `seed`, `grain`, `result-len`) and `check`, a hash
+of the skyline (`h = h * 31 + x`, then `h * 31 + y` for every point).
+
+Deviations:
+- `FastHashRand` is a 64-bit generator (its own 64-bit `hashWord`); here a
+  rand is a `U32` and `hashWord` is `Util.hash32`, with `int r = r >> 1` (what
+  `FastHashRand.int` does for a 32-bit `int`) in `boundedInt`.
+- A skyline is two arrays (x and y) and its length; a marked point is three
+  arrays, with `NONE` as 2^32 - 1. Both skylines' marks are written into one
+  array (left then right), which `Merge.writeMerge` reads as its two runs.
+- `filterIdx` keeps the indices of the kept points (the kit's filter writes one
+  value per element); the check reads their x and y.
+- The `generated input in` timing line and the `use -output` hint are not
+  printed, and `-output` (a PPM picture) is not ported.
+- Size: twice `main.sml`'s default of 1,000,000 buildings (the harness does not
+  run `skyline`), so that one thread takes about a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`; the same city and the
+same divide and conquer with a fused merge, scan and max, which give the same
+skyline since all x are distinct) takes 0.39 s.
 
 ## Not ported
 

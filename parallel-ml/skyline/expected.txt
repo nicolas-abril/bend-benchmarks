@@ -1,0 +1,5 @@
+size 2000000
+seed 15210
+grain 1000
+result-len 4400
+check 2144164105
