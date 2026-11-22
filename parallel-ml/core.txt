@@ -5,3 +5,4 @@ quickhull/main.bend
 nearest-nbrs/main.bend
 triangle-count/main.bend
 seam-carve/main.bend
+suffix-array/main.bend

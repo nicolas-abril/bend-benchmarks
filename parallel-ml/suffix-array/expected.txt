@@ -1,0 +1,14 @@
+N 10000000
+grain is 4096
+avgLen is 2
+numGroups is 341468
+grain is 4096
+avgLen is 2
+numGroups is 280977
+grain is 4096
+avgLen is 2
+numGroups is 191073
+grain is 4096
+avgLen is 2
+numGroups is 11265
+check 871819434
