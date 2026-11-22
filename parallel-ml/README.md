@@ -1568,3 +1568,7 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `seam-carve`'s check
 with the map and the index, and the row-wise DP, which gives the same values)
 takes 0.65 s.
+
+## Not ported
+
+- `gif-encode`: its `main.sml` is unfinished at 3831357ad8 (it stops at `val imageData =`, has no `.mlb`, and its `-width`/`-height` options have no default), so there is no program to port.
