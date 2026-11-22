@@ -25,6 +25,7 @@ four kernels of the quick set.
 | `trmm` | `linear-algebra/blas/trmm` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.37 s | 0.38 s |
 | `2mm` | `linear-algebra/kernels/2mm` | NI, NJ, NK, NL = 800, 900, 1100, 1200 (LARGE) | 16x18x22x24 / 40x50x70x80 / 180x190x210x220 / 800x900x1100x1200 / 1600x1800x2200x2400 | 1.14 s | 1.14 s |
 | `3mm` | `linear-algebra/kernels/3mm` | NI, NJ, NK, NL, NM = 800, 900, 1000, 1100, 1200 (LARGE) | 16x18x20x22x24 / 40x50x60x70x80 / 180x190x200x210x220 / 800x900x1000x1100x1200 / 1600x1800x2000x2200x2400 | 1.76 s | 1.95 s |
+| `atax` | `linear-algebra/kernels/atax` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.12 s | 0.07 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -274,3 +275,16 @@ NM = 800, 900, 1000, 1100, 1200: PolyBench's LARGE, its default.
 Deviations:
 - The sums accumulate in a local from 0, in the same order, and are written once.
 - The five sizes are multiplied by the number of command-line words.
+
+## `atax`
+
+`y = A^T (A x)`: for each row i, `tmp = sum over j of A[i][j] * x[j]` from 0,
+then `y[j] = y[j] + A[i][j] * tmp` along the row. The data is `init_array`'s.
+Size M = 7600, N = 8400, four times LARGE (1900, 2100) in each dimension: the
+work is O(MN), one pass over a 256 MB matrix, and runs in 0.12 s; a larger
+matrix would take 512 MB or more, so memory, not time, sets the size.
+
+Deviations:
+- `tmp[i]` accumulates in a local and is not kept as an array (only y is
+  dumped); `y` starts from the zeros of a new array where the C writes them.
+- The two sizes are multiplied by the number of command-line words.
