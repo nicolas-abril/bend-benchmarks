@@ -90,6 +90,7 @@ programs that make the quick set.
 | `low-d-decomp` | `low-d-decomp/ldd-alt.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | LDD (b = 0.3) of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.18 s | 0.39 s |
 | `centrality` | `centrality/BC.sml`, `main.sml`, `OffsetSearch.sml` | BC from vertex 0 of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.56 s | 1.12 s |
 | `delaunay` | `delaunay/main.sml`, `DelaunayTriangulation.sml`, `Split.sml`, mpllib `Topology2D`, `NearestNeighbors` | 1,000,000 points in a square | `-input uniform-circle-1M` | 3.6 s | 1.0 s |
+| `graphio` | `graphio/main.sml`, mpllib `AdjacencyGraph.parse`, `Parse` | the text of `randSymmGraph` of 1,000,000 vertices, degree 10 (77 MB) | (not in `exp.json`) | 0.67 s | 0.18 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2585,6 +2586,38 @@ Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`)
 takes 2.3 s. `expected.txt` is its output; it was checked against the port at
 small sizes and, with a smaller `initialThreshold` (its second argument), on
 runs that rebuild the quadtree in the rounds and flatten the done list.
+
+## `graphio`
+
+Parses a graph in `AdjacencyGraph`'s text format with mpllib's
+`AdjacencyGraph.parse`: the newline positions (`SeqBasis.filter 10000`), the
+header line, the vertex and edge counts from lines 1 and 2, then the offsets
+and the neighbours tabulated in parallel (grain 1000), each element parsing its
+own line with `Parse.parseInt`, and the degrees (`computeDegrees`, `tabulate
+10000`). Prints `num vertices` and `num edges`, as `main.sml` does, and an
+added `check`.
+
+Deviations:
+- The text is made in the program, not read from a file: `randSymmGraph` at
+  n = 1,000,000 and d = 10 (as in `bfs`, built in parallel), written in the
+  format (the header, n, m, the n offsets and the m neighbours, one number per
+  line; 76,777,685 characters) by a `SeqBasis.scan 10000` of the lines'
+  lengths and a `parfor 10000` writing them. `main.sml` reads a file
+  (`ReadFile.contentsSeq`); the benchmark is not in `exp.json`. The size is
+  chosen for the time on one thread, writing included.
+- Text is an `Array<U32>` of character codes.
+- `Parse.parseInt` is its digit loop (skipping `,` and `_`); the sign branch
+  and the error cases (`tryParse`'s `Fail`) are not reached by this text and
+  are not ported, but for the header check and the line-count check, which
+  print `Fail`'s message instead of the counts.
+- `-outfile` (writing the binary format) is not ported, as with no option;
+  the `read file in` and `parsed graph in` timing lines are not printed.
+- An added last line, `check`, over the parsed graph: the sum of `hash(v) *
+  (degree(v) + 1)` over the vertices plus the sum of `hash(i) * (neighbour i
+  + 1)` over the edges, so that a wrong parse cannot pass on the two counts.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`, the text written and parsed as here) takes 0.9 s.
 
 ## Not ported
 
