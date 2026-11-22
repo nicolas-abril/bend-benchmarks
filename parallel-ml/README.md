@@ -21,6 +21,7 @@ programs that make the quick set.
 | `fib` | `fib/fib.sml` | n = 42 | (not in `exp.json`; default `-N 39`) | 1.1 s | 0.23 s |
 | `parens` | `parens/main.sml`, `MkParens.sml` | 100,000,000 parens | (not in `exp.json`; default `-n 100000000`) | 0.51 s | 0.09 s |
 | `nqueens` | `nqueens/nqueens.sml`, mpllib `FuncSequence` | 13 x 13 board | `-N 13` | 1.5 s | 0.25 s |
+| `nqueens-simple` | `nqueens-simple/main.sml` | 13 x 13 board | (not in `exp.json`; default `-N 13`) | 1.5 s | 0.24 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -353,3 +354,23 @@ Size: the harness's `-N 13` (also `nqueens.sml`'s default).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the board a linked
 list on the stack) takes 0.40 s.
+
+## `nqueens-simple`
+
+Counts the solutions of the 13-queens problem with `main.sml`'s version 1,
+`nqueens_count_solutions`, the one it runs without `-do-gran-control`: no
+granularity control. `search i queens` sums `do_column j` over the columns of
+row `i` with `sum (lo, hi, f)`, which splits its range at the middle and runs
+both halves in parallel down to single columns, at every row; a column that no
+queen of the board threatens (`List.exists` over the (row, column) list) recurses
+on the next row. Prints `N`, `do-gran-control? no` and `result`, as `main.sml`
+does. The same search as `nqueens`, without its switch to a sequential loop from
+row 3 on.
+
+Deviations:
+- As in `nqueens`: `U32` rows, columns and count, wrapping diagonal
+  differences, and a Bend list of `Data` pairs shared by the lanes.
+
+Size: `main.sml`'s default, `-N 13` (the harness does not run this program).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.48 s.
