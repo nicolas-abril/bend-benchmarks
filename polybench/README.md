@@ -17,6 +17,7 @@ four kernels of the quick set.
 | `correlation` | `datamining/correlation` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 0.79 s | 0.83 s |
 | `covariance` | `datamining/covariance` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 1.09 s | 1.17 s |
 | `gemm` | `linear-algebra/blas/gemm` | NI, NJ, NK = 1000, 1100, 1200 (LARGE) | 20x25x30 / 60x70x80 / 200x220x240 / 1000x1100x1200 / 2000x2300x2600 | 0.46 s | 0.11 s |
+| `gemver` | `linear-algebra/blas/gemver` | N = 11000 | 40 / 120 / 400 / 2000 / 4000 | 0.51 s | 0.81 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -158,3 +159,21 @@ clang vectorises the row loop.
 Deviations:
 - `alpha * A[i][k]` is computed once per k rather than once per j; the same value.
 - The three sizes are multiplied by the number of command-line words.
+
+## `gemver`
+
+Vector multiplication and matrix addition (alpha = 1.5, beta = 1.2):
+`A += u1 v1^T + u2 v2^T`, `x += beta A^T y`, `x += z`, `w += alpha A x`, each in
+`gemver.c`'s loop order, on `init_array`'s data. Size N = 11000, above
+EXTRALARGE (4000): the work is O(N^2), and EXTRALARGE runs in 0.08 s in Bend.
+PolyBench dumps only w.
+
+Deviations:
+- The eight vectors are one array, N apart (u1, v1, u2, v2, w, x, y, z).
+- The sums that the C accumulates in `x[i]` and `w[i]` accumulate in a local, in
+  the same order, and are written once.
+- `init_array` divides a float by the double constants 2.0, 4.0, 6.0, 8.0 and
+  9.0 and rounds the double result to float; the port divides in F32. The two
+  agree on every value at this size (the outputs match), but the double rounding
+  could differ on some other size.
+- The size is multiplied by the number of command-line words.
