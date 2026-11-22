@@ -77,6 +77,7 @@ programs that make the quick set.
 | `dedup-entangled` | `dedup-entangled/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 0.62 s | 0.28 s |
 | `skyline` | `skyline/Skyline.sml`, `CityGen.sml`, `main.sml` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
 | `dedup-entangled-fixed` | `dedup-entangled-fixed/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 0.64 s | 0.28 s |
+| `pure-skyline` | `pure-skyline/Skyline.sml`, `CityGen.sml`, mpllib `PureSeq` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2012,6 +2013,21 @@ Deviations: those of `dedup-entangled`.
 
 Reference: C (`reference/c/main.c`, `dedup-entangled`'s with the options made
 first, sequential, `cc -O2`) takes 0.28 s.
+
+## `pure-skyline`
+
+`skyline` over mpllib's `PureSeq` (immutable array slices) in place of `Seq`:
+the same city of n = 2,000,000 buildings and the same divide and conquer, with
+`PureSeq.tabulate`, `map`, `scanIncl` and `filterIdx` (all of grain 5000, as
+`Seq`'s) and `PureSeq.merge`, whose `writeMerge` is serial up to 5000 output
+points (`Merge`'s is up to 4000) and copies the right run with a parallel
+`foreach` of grain 5000 when the left one is empty. Every `PureSeq` operation
+allocates a new array, as `skyline`'s port already does. Prints the same lines
+as `skyline`, and the same skyline.
+
+Deviations: those of `skyline`.
+
+Reference: C (`reference/c/main.c`, `skyline`'s check) takes 0.39 s.
 
 ## Not ported
 
