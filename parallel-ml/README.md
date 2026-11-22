@@ -19,6 +19,7 @@ programs that make the quick set.
 | `triangle-count` | `triangle-count/TriangleCount.sml` | `randSymmGraph` of 1,000,000 vertices, degree 10 | `rmat-1M-symm-bin` | 0.9 s | 0.2 s |
 | `seam-carve` | `seam-carve/SC.sml` | 100 seams of a generated 2658 x 593 image | `pano.ppm` (2658 x 593), `-num-seams 100` | 1.1 s | 0.3 s |
 | `fib` | `fib/fib.sml` | n = 42 | (not in `exp.json`; default `-N 39`) | 1.1 s | 0.23 s |
+| `parens` | `parens/main.sml`, `MkParens.sml` | 100,000,000 parens | (not in `exp.json`; default `-n 100000000`) | 0.51 s | 0.09 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -307,3 +308,25 @@ Deviations:
   about 1.6 per unit of n.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.72 s.
+
+## `parens`
+
+Checks that the n = 100,000,000 parens `()()()...` (`main.sml`'s `gen`: `Left`
+at even i) are balanced with `MkParens(DelayedSeq).parenMatch`: the input is
+tabulated in parallel (`ArraySequence.tabulate`, grain 5000), each paren maps to
+the pair (unmatched rights, unmatched lefts) (`Left` is (0, 1), `Right` is
+(1, 0)), and the pairs combine with `combine` in one parallel reduce
+(`DelayedSeq.reduce` over a full sequence is `SeqBasis.reduce 5000`: blocks of
+5000 folded left from (0, 0), combined up a fork tree that splits at the middle
+block). The sequence is balanced when the result is (0, 0). Prints `result`, the
+boolean with the pair, and the line `--check` prints (`correct? yes`).
+
+Deviations:
+- A paren is a `U32` (0 for `Left`, 1 for `Right`) in an `Array<U32>`, not a
+  datatype; the counts are `U32` (they cannot go negative).
+- The output: `main.sml` prints nothing but `Benchmark.run`'s timings (and,
+  with `--check`, `correct? yes`); the port prints the result with its pair
+  and the check line.
+- Size: `main.sml`'s default (the harness does not run `parens`).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.43 s.

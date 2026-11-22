@@ -1,0 +1,2 @@
+result true (0, 0)
+correct? yes
