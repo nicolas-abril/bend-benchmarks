@@ -31,6 +31,7 @@ four kernels of the quick set.
 | `doitgen` | `linear-algebra/kernels/doitgen` | NR, NQ, NP = 250, 220, 270 (EXTRALARGE) | 10x8x12 / 25x20x30 / 50x40x60 / 150x140x160 / 250x220x270 | 2.26 s | 2.60 s |
 | `cholesky` | `linear-algebra/solvers/cholesky` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.72 s | 0.48 s |
 | `ludcmp` | `linear-algebra/solvers/ludcmp` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.82 s | 0.60 s |
+| `durbin` | `linear-algebra/solvers/durbin` | N = 40000 | 40 / 120 / 400 / 2000 / 4000 | 0.99 s | 0.61 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -359,3 +360,16 @@ Deviations:
 - `init_array` computes `b[i]` in double (`/ 2.0 + 4`) and rounds it to float; the
   port does it in F32. Halving is exact and the sum is rounded once either way, so
   the values are the same.
+
+## `durbin`
+
+The Levinson-Durbin recursion for a Toeplitz system with `r[i] = N + 1 - i`: for
+each k, `beta = (1 - alpha^2) beta`, `sum` = the sum over `i < k` of
+`r[k - i - 1] y[i]`, `alpha = -(r[k] + sum) / beta`, then
+`z[i] = y[i] + alpha y[k - i - 1]`, `y[i] = z[i]` and `y[k] = alpha`. Size
+N = 40000, ten times EXTRALARGE (4000): the work is O(N^2) over vectors, and
+EXTRALARGE runs in 0.01 s.
+
+Deviations:
+- `sum` accumulates in a local, as in the C.
+- The size is multiplied by the number of command-line words.
