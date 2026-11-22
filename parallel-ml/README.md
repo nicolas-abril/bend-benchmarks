@@ -72,6 +72,7 @@ programs that make the quick set.
 | `flatten` | `flatten/flatten.sml`, mpllib `ArraySequence.flatten`, `Mergesort` | 10,000,000 sequences of 50,000,000 elements in all | (not in `exp.json`; default `-num-elems 10000000`) | 1.1 s | 0.21 s |
 | `bfs-delayed` | `bfs-delayed/main.sml`, `MkBFS.sml`, mpllib `OldDelayedSeq` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`; default `-n 1000000 -d 10`) | 1.17 s | 0.71 s |
 | `pure-quickhull` | `pure-quickhull/main.sml`, `Quickhull.sml`, `Split.sml`, mpllib `PureSeq` | 20,000,000 points in a disc | (not in `exp.json`; default `-N 100000000`) | 1.0 s | 0.18 s |
+| `pure-nn` | `pure-nn/nn.sml`, mpllib `PureSeq`, `CountingSort` | 2,000,000 points in a square | (not in `exp.json`; default `-N 1000000`) | 0.77 s | 0.20 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1836,6 +1837,31 @@ fewer than two points as a `Leaf` or an `Elem`), and:
 
 Reference: C (`reference/c/main.c`, `quickhull`'s with blocks of 10,000,
 sequential, `cc -O2 -ffp-contract=off`) takes 0.54 s.
+
+## `pure-nn`
+
+`nearest-nbrs`' quadtree nearest neighbours as `nn.sml` writes it over
+`PureSeq` (its own copy of `NearestNeighbors`), with its parameters: leaves of
+at most 16 points (`-leafSize 16`; a leaf copies its indices out of the sorted
+slice, `PureSeq.fromSeq`) and the all-neighbours loop at grain 100 (`-grain
+100`). The rest is `nearest-nbrs`': the same points (`PureSeq.tabulate`, grain
+5000), the bounding box by two parallel reduces (grain 10,000), the
+`CountingSort` by quadrant, `par4` above 100 points, the flattening (parallel
+above 10,000) and the search. `nn.sml` prints only timings and, with no
+`-output`, the two lines `to see output, use -output and -resolution
+arguments` and `for example: ...`, which the port prints, with an added
+`check` line (a hash of every neighbour, `h = h * 31 + j`).
+
+Deviations: those of `nearest-nbrs` (the 32-bit hash, `F32` coordinates, a
+leaf's indices as a list, `CountingSort`'s sequential scan), and:
+- The timing lines (`generated input in`, `built quadtree in`, `found all
+  neighbors in`) are not printed, and the image output (`-output`) is not
+  ported.
+- Size: twice `nn.sml`'s default of 1,000,000, as `nearest-nbrs`. The
+  neighbours are `nearest-nbrs`' (the same check).
+
+Reference: C (`reference/c/main.c`, `nearest-nbrs`' with leaves of 16,
+sequential, `cc -O2 -ffp-contract=off`) takes 0.45 s.
 
 ## Not ported
 
