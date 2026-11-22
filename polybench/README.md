@@ -1,0 +1,79 @@
+# PolyBench/C in Bend
+
+Ports of the kernels of PolyBench/C 4.2.1-beta (the last release,
+`polybench-c-4.2.1-beta.tar.gz` from https://sourceforge.net/projects/polybench/files/,
+stamped May 10, 2016; sha256 `426519ee8443a5f2175de6a3e9328cda8917a5e33053d0e8f59855ab56d689a4`).
+PolyBench is under the Ohio State University licence (`LICENSES/polybench-OSU`, a
+BSD-style licence that allows redistribution with its notice), so each kernel's
+`.c` and `.h` are copied into `<name>/reference/`, and PolyBench's `utilities/`
+into `reference/utilities/`, unchanged apart from a header. `core.txt` lists the
+four kernels of the quick set.
+
+| port | PolyBench kernel | size (no arguments) | PolyBench datasets (MINI / SMALL / MEDIUM / LARGE / EXTRALARGE) | Bend, 1 thread | PolyBench C, float |
+|---|---|---|---|---:|---:|
+| `lu` | `linear-algebra/solvers/lu` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.83 s | 0.56 s |
+
+Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
+ports are sequential, as PolyBench is, so the default thread count gives the same
+time), and the whole PolyBench program (initialisation, kernel and dump) built as
+below. The C time includes the initialisation, which is as long as the kernel in
+some programs, as the Bend time does.
+
+## Running
+
+    bun <bend2>/bend2/main.ts polybench/lu/main.bend -o x.c
+    cc -std=c11 -O3 -w x.c -o x -lpthread
+    ./x +RTS --threads 1 --gpu off -RTS
+
+Run with no arguments: every size is multiplied by the number of command-line
+words (1 with no arguments), as in `perceus/`, so that no compiler sees a literal
+size and folds the work.
+
+## Output and expected outputs
+
+PolyBench prints its live-out arrays (`print_array`, built with
+`-DPOLYBENCH_DUMP_ARRAYS`) as text, every value with `%0.2f`. The ports print one
+line per dumped array instead, `<name> <count> <hash>`, where `hash` is
+`h = h * 31 + bits` (32-bit, wrapping) over the values in the order PolyBench dumps
+them, `bits` being a float's IEEE bits (or an int's value). This checks every value
+exactly, where the dump rounds to two decimals.
+
+`expected.txt` is the output of PolyBench's own kernel, unchanged:
+`<name>/reference/c/check.c` includes `dump-hash.h` (which reroutes `print_array`'s
+`fprintf` calls to the hash) and then the kernel's `.c` file. It is built with
+`-O2 -ffp-contract=off -DDATA_TYPE_IS_FLOAT -DPOLYBENCH_DUMP_ARRAYS` and the size
+`-D` flags given in its header, with `reference/utilities/polybench.c`. The Bend
+ports do the same floating-point operations in the same order, so their output is
+bit for bit PolyBench's.
+
+## Deviations shared by every port
+
+- Values are `F32`: Bend has no 64-bit float. PolyBench's default is `double`; the
+  references are built with its own `DATA_TYPE_IS_FLOAT` option, which also makes
+  `sqrt`, `exp` and `pow` the float functions. `-ffp-contract=off` keeps clang from
+  fusing a multiply and an add into one rounding, which PolyBench's C does not ask
+  for and Bend does not do.
+- Sizes are run-time values (from the command line, above); PolyBench's are
+  compile-time constants chosen by a dataset macro. The sizes are chosen so that the
+  Bend program runs in 0.5 to 5 s at one thread; the table gives PolyBench's
+  datasets.
+- A matrix is one Bend `Array<F32>` with row stride n (the next power of two above
+  its size). An element that a loop accumulates into (`A[i][j] -= ...` over k) is
+  read once, accumulated in a local and written once, which is the same sequence
+  of roundings; the C compiler does the same when it can.
+- PolyBench's timer (`polybench_start_instruments` and the like) is not ported.
+
+## `lu`
+
+LU decomposition without pivoting, in place: for each row i, the entries left of
+the diagonal are reduced by the rows above and divided by the pivot `A[j][j]`, the
+others reduced. The matrix is `init_array`'s: a lower triangle with
+`A[i][j] = (-j % n) / n + 1` for `j <= i` and a unit diagonal, multiplied by its
+own transpose (`B[r][s] += A[r][t] * A[s][t]`, t outermost) and copied back. Size
+N = 1000, between PolyBench's MEDIUM (400) and LARGE (2000, the default): LARGE
+takes about 7 s in Bend.
+
+Deviations:
+- `init_array` sums `B[r][s]` with t as the outer loop; the port loops r, s, t and
+  sums each `B[r][s]` in a local, t ascending from 0: the same additions in the same
+  order per element. It returns B as the matrix instead of copying B into A.

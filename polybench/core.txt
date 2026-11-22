@@ -1,0 +1,4 @@
+# One kernel per kind of work: a dense factorisation (lu), an integer
+# all-pairs shortest path (floyd-warshall), an in-place stencil (seidel-2d)
+# and a statistics kernel with sqrt (correlation).
+lu/main.bend
