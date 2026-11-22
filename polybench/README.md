@@ -24,6 +24,7 @@ four kernels of the quick set.
 | `syr2k` | `linear-algebra/blas/syr2k` | N, M = 1200, 1000 (LARGE) | 30x20 / 80x60 / 240x200 / 1200x1000 / 2600x2000 | 0.59 s | 0.70 s |
 | `trmm` | `linear-algebra/blas/trmm` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.37 s | 0.38 s |
 | `2mm` | `linear-algebra/kernels/2mm` | NI, NJ, NK, NL = 800, 900, 1100, 1200 (LARGE) | 16x18x22x24 / 40x50x70x80 / 180x190x210x220 / 800x900x1100x1200 / 1600x1800x2200x2400 | 1.14 s | 1.14 s |
+| `3mm` | `linear-algebra/kernels/3mm` | NI, NJ, NK, NL, NM = 800, 900, 1000, 1100, 1200 (LARGE) | 16x18x20x22x24 / 40x50x60x70x80 / 180x190x200x210x220 / 800x900x1000x1100x1200 / 1600x1800x2000x2200x2400 | 1.76 s | 1.95 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -263,3 +264,13 @@ Deviations:
 - The sums accumulate in a local (from 0 for `tmp`, from `beta * D[i][j]` for D),
   in the same order, and are written once.
 - The four sizes are multiplied by the number of command-line words.
+
+## `3mm`
+
+Three matrix products, `G = (A B)(C D)`: `E = A B`, `F = C D`, `G = E F`, each
+entry summed over k from 0. The data is `init_array`'s. Size NI, NJ, NK, NL,
+NM = 800, 900, 1000, 1100, 1200: PolyBench's LARGE, its default.
+
+Deviations:
+- The sums accumulate in a local from 0, in the same order, and are written once.
+- The five sizes are multiplied by the number of command-line words.
