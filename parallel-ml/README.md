@@ -48,6 +48,7 @@ programs that make the quick set.
 | `pure-msort-int32` | `pure-msort-int32/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.1 s | 0.19 s |
 | `linearrec` | `linearrec/main.sml`, `MkLinearRec.sml`, mpllib `OldDelayedSeq` | 100,000,000 pairs | `-n 200000000` | 0.71 s | 0.21 s |
 | `linearrec-opt` | `linearrec-opt/main.sml`, `LinearRec.sml`, mpllib `SeqBasis.scan` | 100,000,000 pairs | (not in `exp.json`; default `-n 100000000`) | 0.71 s | 0.21 s |
+| `mcss-opt` | `mcss-opt/main.sml`, `MCSS.sml`, mpllib `SeqBasis.reduce` | 100,000,000 reals | `-n 500000000` | 0.74 s | 0.09 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1090,3 +1091,23 @@ Size: `main.sml`'s default of 100,000,000 (the harness runs `linearrec`, not
 this program).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.38 s.
+
+## `mcss-opt`
+
+`mcss` written directly over `SeqBasis.reduce 5000 combine id (0, n)
+(singleton o nth s)` (`MCSS.sml`), the version the harness runs, on n =
+100,000,000 reals, element i being `(hash64(i) mod 1000 - 500) / 500.0`
+tabulated in parallel (`ArraySequence.tabulate`, grain 5000). The same
+summaries (best prefix, best suffix, best segment, total), combined in the
+same tree as `mcss`. Prints `result` and `input`, `Util.summarizeArraySlice 12`
+of the input, as `main.sml` does. A copy of `mcss`'s port, with the input
+tabulated at `ArraySequence`'s grain and kept for the summary (the reduce
+hands the array back).
+
+Deviations: those of `mcss` (`Util.hash32` for `Util.hash64`, reduced with an
+unsigned `mod`, as `mcss-opt` itself does with `Word64.mod`; `F32` for `real`,
+printed by `F32.show`). Size: `main.sml`'s default of 100,000,000; the harness
+runs `-n 500000000`, whose input would take 2 GB here.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `mcss`'s check plus
+the summary) takes 0.25 s.
