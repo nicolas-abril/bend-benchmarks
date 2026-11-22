@@ -20,6 +20,7 @@ four kernels of the quick set.
 | `gemver` | `linear-algebra/blas/gemver` | N = 11000 | 40 / 120 / 400 / 2000 / 4000 | 0.51 s | 0.81 s |
 | `gesummv` | `linear-algebra/blas/gesummv` | N = 8000 | 30 / 90 / 250 / 1300 / 2800 | 0.14 s | 0.19 s |
 | `symm` | `linear-algebra/blas/symm` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.42 s | 0.44 s |
+| `syrk` | `linear-algebra/blas/syrk` | N, M = 1800, 1500 | 30x20 / 80x60 / 240x200 / 1200x1000 / 2600x2000 | 0.87 s | 0.99 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -207,4 +208,16 @@ N = 1200: PolyBench's LARGE, its default.
 Deviations:
 - `alpha * B[i][j]` is computed once per (i, j) rather than once per k; the same
   value, since the k loop writes only rows above i.
+- The two sizes are multiplied by the number of command-line words.
+
+## `syrk`
+
+Symmetric rank-k update on the lower triangle, `C = alpha A A^T + beta C`
+(alpha = 1.5, beta = 1.2): row i is scaled by beta up to the diagonal, then for
+each k, `C[i][j] += alpha * A[i][k] * A[j][k]` for `j <= i`. The data is
+`init_array`'s. Size N = 1800, M = 1500, between LARGE (1200, 1000; 0.22 s in
+Bend) and EXTRALARGE (2600, 2000; 2.8 s).
+
+Deviations:
+- `alpha * A[i][k]` is computed once per k rather than once per j; the same value.
 - The two sizes are multiplied by the number of command-line words.
