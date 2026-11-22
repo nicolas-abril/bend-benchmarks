@@ -65,6 +65,7 @@ programs that make the quick set.
 | `subset-sum` | `subset-sum/main.sml`, `SubsetSumTiled.sml`, `BoolTable2D.sml` | main.sml's bag, goal 10,010,021 | (not in `exp.json`; default) | 0.87 s | 0.32 s |
 | `dedup` | `dedup/dedup.sml`, mpllib `CountingSort`, `Tokenize` | the 8,000,000 tokens of 96,000,000 generated characters | `words256-shuffled.txt --verbose --no-output` | 2.2 s | 0.37 s |
 | `seam-carve-index` | `seam-carve-index/SCI.sml`, `VerticalSeamIndexMap.sml`, `main.sml` | the index of 200 seams of a generated 2658 x 593 image | (not in `exp.json`; default `-num-seams 100`) | 0.95 s | 0.5 s |
+| `msort-strings` | `msort-strings/msort.sml`, mpllib `Mergesort` | 4,129,984 generated words | `words64.txt` (4,129,984 words) | 1.8 s | 0.41 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1568,6 +1569,42 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `seam-carve`'s check
 with the map and the index, and the row-wise DP, which gives the same values)
 takes 0.65 s.
+
+## `msort-strings`
+
+`msort`'s sort, mpllib's `Mergesort.sort`, with `String.compare` over the
+4,129,984 words of a text: the input is copied into the result array, sorted
+in place with a temporary array (halves sorted in parallel into the other array
+and merged back with the parallel `Merge.writeMerge`; runs of at most 1024 by
+the dual-pivot quicksort), as in `msort`. Prints the `result` line
+(`Util.summarizeArraySlice 8` of the sorted words) and a `check` line.
+
+Deviations:
+- The words are generated, not read from `words64.txt` (64 copies of the
+  64,531-word list `words.txt`, 37 MB, which the harness passes): like it, 64
+  copies of a list of 64,531 words, word u of the list being 1 + `hash32(16 u)`
+  mod 15 capital letters, letter k `'A' + hash32(16 u + 1 + k) mod 26` (the
+  real list is sorted and its words are English; these are random). The text
+  is generated with a parallel loop (grain 1000 words) and the strings
+  tabulated in parallel (grain 10,000), where `msort.sml` reads and tokenizes
+  the file (`ReadFile.contentsSeq`, `Tokenize.tokens`).
+- A string is the offset of its word in one text array, the word sitting in a
+  16-character slot and ended by a newline; `String.compare` compares the
+  characters one by one (the newline sorts below every letter, so a proper
+  prefix comes first, as in SML). MaPLe's strings are pointers to character
+  vectors; the sort moves the pointers in both. The text is shared, read
+  only, by every lane.
+- The `read file in` and `tokenized in` timing lines are not printed; an added
+  last line, `check`, hashes every word of the result and its newline
+  (`h = h * 31 + c` over the characters), so that a wrong sort cannot pass on
+  the eight printed words alone.
+- The `--long` flag (a 32-letter prefix on every word) is not ported; the
+  harness does not pass it.
+
+Size: the number of words of the harness's `words64.txt`.
+
+Reference: C (`reference/c/main.c`, `msort`'s with the string compare,
+sequential, `cc -O2`) takes 0.89 s.
 
 ## Not ported
 
