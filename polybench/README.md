@@ -26,6 +26,7 @@ four kernels of the quick set.
 | `2mm` | `linear-algebra/kernels/2mm` | NI, NJ, NK, NL = 800, 900, 1100, 1200 (LARGE) | 16x18x22x24 / 40x50x70x80 / 180x190x210x220 / 800x900x1100x1200 / 1600x1800x2200x2400 | 1.14 s | 1.14 s |
 | `3mm` | `linear-algebra/kernels/3mm` | NI, NJ, NK, NL, NM = 800, 900, 1000, 1100, 1200 (LARGE) | 16x18x20x22x24 / 40x50x60x70x80 / 180x190x200x210x220 / 800x900x1000x1100x1200 / 1600x1800x2000x2200x2400 | 1.76 s | 1.95 s |
 | `atax` | `linear-algebra/kernels/atax` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.12 s | 0.07 s |
+| `bicg` | `linear-algebra/kernels/bicg` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.09 s | 0.10 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -287,4 +288,16 @@ matrix would take 512 MB or more, so memory, not time, sets the size.
 Deviations:
 - `tmp[i]` accumulates in a local and is not kept as an array (only y is
   dumped); `y` starts from the zeros of a new array where the C writes them.
+- The two sizes are multiplied by the number of command-line words.
+
+## `bicg`
+
+The BiCG sub-kernel, `s = A^T r` and `q = A p`: for each row i, along j,
+`s[j] = s[j] + r[i] * A[i][j]` and `q[i] = q[i] + A[i][j] * p[j]`. The data is
+`init_array`'s. PolyBench dumps s, then q. Size M = 7600, N = 8400, four times
+LARGE in each dimension; as for `atax`, memory sets the size (0.09 s).
+
+Deviations:
+- `q[i]` accumulates in a local and is written once; `s` starts from the zeros of
+  a new array where the C writes them.
 - The two sizes are multiplied by the number of command-line words.
