@@ -28,6 +28,7 @@ programs that make the quick set.
 | `primes-simple-bool` | `primes-simple-bool/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.96 s | 0.70 s |
 | `palindrome` | `palindrome/Pal.sml`, `main.sml` | `abab...` of 1,000,000 characters | `-N 1000000` | 4.0 s | 1.1 s |
 | `wc` | `wc/MkWC.sml`, `main.sml` | 100,000,000 generated characters | (not in `exp.json`; default `-n 100000000`) | 0.44 s | 0.16 s |
+| `wc-opt` | `wc-opt/WC.sml`, `main.sml` | 100,000,000 generated characters | `-infile rmat-10M-symm` | 0.47 s | 0.12 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -545,3 +546,15 @@ Deviations:
 - Size: `main.sml`'s default (the harness runs `wc-opt`, below, on a file).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.26 s.
+
+## `wc-opt`
+
+The same count as `wc`, by `WC.wc`, which calls `SeqBasis.reduce 5000` directly
+instead of reducing a delayed `tabulate`; the work and the fork tree are the
+same. The same generated text of 100,000,000 characters.
+
+Deviations: as `wc`. The harness reads `rmat-10M-symm`, PBBS's R-MAT graph of
+10 million vertices in its text format, as the input; this port counts
+`main.sml`'s generated text, at its default size.
+
+Reference: C (`reference/c/main.c`, the same as `wc`'s) takes 0.26 s.
