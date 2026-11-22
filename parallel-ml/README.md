@@ -67,6 +67,7 @@ programs that make the quick set.
 | `seam-carve-index` | `seam-carve-index/SCI.sml`, `VerticalSeamIndexMap.sml`, `main.sml` | the index of 200 seams of a generated 2658 x 593 image | (not in `exp.json`; default `-num-seams 100`) | 0.95 s | 0.5 s |
 | `msort-strings` | `msort-strings/msort.sml`, mpllib `Mergesort` | 4,129,984 generated words | `words64.txt` (4,129,984 words) | 1.8 s | 0.41 s |
 | `bfs` | `bfs/main.sml`, `NondetBFS.sml`, mpllib `SeqBasis`, `AdjacencyGraph` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin --no-dir-opt` | 1.28 s | 0.85 s |
+| `collect` | `collect/main.sml`, `CollectSort.sml`, mpllib `Mergesort` | 10,000,000 pairs, 1000 keys | (not in `exp.json`; default `-n 10000000 -k 1000`) | 1.25 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1669,6 +1670,40 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, building the graph
 with `qsort` as `randSymmGraph` does, the claims in order) takes 3.5 s, most of
 it the sort.
+
+## `collect`
+
+Sums the values of each key of n = 10,000,000 key-value pairs with k = 1000
+keys, `main.sml`'s defaults and its default `-impl sort` (`CollectSort`). Pair i
+is `(hash(seed + 2i) mod k, (hash(seed + 2i + 1) mod 10^8) / 10^8)`, seed 15210,
+tabulated in parallel (grain 5000). `CollectSort.collect` sorts the pairs by key
+with mpllib's `Mergesort.sort` (the input copied into the result by
+`Util.foreach`, grain 4096; halves sorted in parallel; `Merge.writeMerge`
+splitting at the middle of the left run and placing it by `BinarySearch.search`
+in the right one above 4000 elements; runs of at most 1024 sorted by the
+dual-pivot `Quicksort`), finds the key boundaries with `SeqBasis.filter 1000`,
+and makes every key's output pair in parallel: its key and the reduce of its
+values. Prints what `main.sml` prints (the parameters, the number of keys and
+`Util.summarizeArraySlice 10` of the result) and `check`, a hash of the whole
+result (`h = h * 31 + key`, then `h * 31 +` the bits of the sum).
+
+Deviations:
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), with an unsigned `mod`.
+- The values are `F32` sums, printed by `F32.show`. A pair is two slots of one
+  `U32` array, the key and the value's numerator `hash(...) mod 10^8`; the
+  value, numerator / 10^8 in `F32`, is computed where it is summed (Bend has no
+  conversion from bits to `F32`). The pairs are moved as MaPLe's are.
+- `ForkJoin.parform` and `ForkJoin.reducem` are MaPLe's versions with
+  automatic granularity; here they are `parfor 1` over the keys and
+  `SeqBasis.reduce 5000` over a key's values (about 10,000), whose block tree
+  fixes the order of the float sums.
+- `Benchmark.run`'s timing lines and `CollectSort`'s `Timer` ticks are not
+  printed; `-impl hash` (`CollectHash`, a concurrent hash table) is not
+  ported.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`)
+follows the same sort step by step (the quicksort is not stable, and the order
+of equal keys sets the float sums) and takes 0.54 s.
 
 ## Not ported
 
