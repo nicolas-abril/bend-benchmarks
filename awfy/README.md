@@ -44,6 +44,7 @@ program.
 | program | size (no arguments) | prints | Bend, 1 thread | node |
 |---|---|---|---:|---:|
 | `bounce` | 36,000 x Bounce (100 balls, 50 steps) | `1331` | 0.90 s | 0.37 s |
+| `cd` | 15 x CD(250 aircraft, 200 frames) | `10830` | 0.87 s | 0.62 s |
 | `richards` | 1,000 x Richards (idler count 10,000) | `queuePacketCount 23246, holdCount 9297` | 0.73 s | 0.60 s |
 
 ## bounce
@@ -68,6 +69,64 @@ threaded beside the list. Deviations:
 
 Expected output: AWFY's `verifyResult` (`1331`), confirmed with the JavaScript
 reference (`node check.js bounce 36000`: `benchmark() = 1331`).
+
+## cd
+
+Titzer and Vitek's aircraft collision detector (CD_x, by way of WebKit's JetStream). 250
+aircraft fly 200 frames: aircraft i and i+1 sit at x = time, y = 3i plus twice the cosine
+or the sine of the time. Each frame, the detector records each aircraft's motion since the
+last frame in a red-black tree keyed by callsign, draws each motion onto a voxel map (a
+red-black tree keyed by the voxel of side 2, filled by a recursive flood over the
+neighbouring voxels the motion crosses), and tests every pair of motions that share a
+voxel for an approach closer than 1 unit. `cd(250)` answers the total number of
+collisions, which AWFY verifies as 10830. AWFY runs it with 250 inner iterations, which
+is a problem size: one `cd(250)`. Here `cd(250)` runs 15 times (`15n * length(IO.args)`).
+
+State: every tree is a value of one functional red-black tree type `RB`, with keys
+`CallSign{U32} | Voxel{x, y}` and values `VNull | VTrue | VPos{V3} | VMotions{Motions}`
+(tags standing in for the reference's dynamically typed keys and values). The
+detector's state (callsign to position) is threaded from frame to frame beside the
+collision total; inside a frame, the frame's `seen` tree, the voxel map and each
+motion's own `seen` tree are threaded through the calls (the flood returns the voxel map
+and the `seen` tree together). A `som.Vector` of motions is a cons list `Motions`; the
+frame and the collisions are Base `List`s. Deviations:
+- Single precision. Every number is `F32` (the reference: doubles), each operation in
+  single precision in the reference's order (`cos` and `sin` taken in double and
+  rounded, as `Math.fround(Math.cos(t))`). A copy of `cd.js` that rounds every operation
+  with `Math.fround` gives the double version's counts at all seven sizes AWFY verifies
+  (2, 10, 100, 200, 250, 500, 1000 aircraft: 42, 390, 4305, 8655, 10830, 14484, 14484),
+  and the Bend port prints the same seven; the result is AWFY's, but intermediate values
+  (collision positions, voxel bounds) are single precision.
+- Insertion is the functional one (Okasaki): walk down, add a red node, rebuild the path,
+  rotate a red-red pair away at each black node on the way up. The reference inserts
+  CLRS-style into a tree with parent pointers and fixes up in place. Both give valid
+  red-black trees with the same in-order keys, but the shapes can differ, and with them
+  the nodes a later walk visits.
+- `forEach` is an in-order recursion (the reference: `successor()` through parent
+  pointers); `get` hands the tree back beside the value, rebuilding the path it walked;
+  the removal pass walks a shared copy of the state (`+state`), looking each key up in
+  the frame's `seen` tree.
+- `putIntoMap` is one walk that inserts a new vector or appends to the existing one (the
+  reference: a `get`, then a `put` when the voxel is new, and an append in place).
+- `RedBlackTree.remove` is never reached: every aircraft is in every frame, so the list of
+  aircraft to remove is always empty. The port builds that list as the reference does;
+  where the reference would call `remove` it rebuilds the tree from its other entries.
+  That code never runs, and it is not the reference's deletion algorithm.
+- `compareNumbers`' ordering of NaN is left out: no key is NaN.
+- The `&&` and `||` chains of `isInVoxel` and of `findIntersection`'s bounds test evaluate
+  all their operands; they are pure, so the result is the same, but some comparisons run
+  that JavaScript skips.
+- A vector's motions are appended at the end of a list (time proportional to its length;
+  the vectors hold a few motions); the frame's motions are gathered in reverse and
+  reversed once; collisions are consed, so they come out in reverse order, and counted
+  with `List.length`.
+- The simulator's `Vector` of `CallSign` objects is not built: aircraft i's callsign is
+  the number i.
+- A voxel's eight neighbours are x +- 2 and y +- 2 (the reference adds a `Vector2D` whose
+  other component is 0: the same values).
+
+Expected output: AWFY's verification value (10830), confirmed with the JavaScript
+reference (`node check.js cd 15 250` verifies) and with the single-precision copy.
 
 ## richards
 
