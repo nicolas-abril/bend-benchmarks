@@ -1,0 +1,2 @@
+result [A, A, A, A, A, A, A, ..., ZZZUKQK]
+check 3099038208

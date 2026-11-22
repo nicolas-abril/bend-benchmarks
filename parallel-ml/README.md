@@ -68,6 +68,7 @@ programs that make the quick set.
 | `msort-strings` | `msort-strings/msort.sml`, mpllib `Mergesort` | 4,129,984 generated words | `words64.txt` (4,129,984 words) | 1.8 s | 0.41 s |
 | `bfs` | `bfs/main.sml`, `NondetBFS.sml`, mpllib `SeqBasis`, `AdjacencyGraph` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin --no-dir-opt` | 1.28 s | 0.85 s |
 | `collect` | `collect/main.sml`, `CollectSort.sml`, mpllib `Mergesort` | 10,000,000 pairs, 1000 keys | (not in `exp.json`; default `-n 10000000 -k 1000`) | 1.25 s | 0.21 s |
+| `pure-msort-strings` | `pure-msort-strings/msort.sml`, mpllib `PureSeq` | 4,129,984 generated words | (not in `exp.json`; reads a file) | 1.8 s | 0.40 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1704,6 +1705,32 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`)
 follows the same sort step by step (the quicksort is not stable, and the order
 of equal keys sets the float sums) and takes 0.54 s.
+
+## `pure-msort-strings`
+
+`pure-msort`'s purely functional mergesort over `PureSeq` (a sequence of at
+most 1024 copied and sorted by the dual-pivot quicksort, a longer one's halves
+sorted in parallel, grain 1024, and merged by `PureSeq.merge` into a new
+array), with `String.compare`, over `msort-strings`' 4,129,984 generated words.
+`msort.sml` prints only its timings (its `result` line is commented out); the
+port prints the `result` line of `msort-strings` (`Util.summarizeArraySlice 8`
+of the sorted words) and the same `check` line.
+
+Deviations:
+- The words, the strings (offsets into one text) and `String.compare` are
+  `msort-strings`'; the strings are tabulated as a `PureSeq` (grain 5000), in
+  place of reading and tokenizing a file and `PureSeq.fromSeq`.
+- The printed lines, as above. The text is read by every lane: each fork hands
+  both lanes a handle of their own (`Array.fork`), and a lane drops it when
+  done, as for the sequences.
+- The `-quicksort` and `-grain` options are their defaults (1024).
+
+Size: `words64.txt`'s word count, as `msort-strings` (the harness does not run
+`pure-msort-strings`).
+
+Reference: C (`reference/c/main.c`, the same words sorted by `qsort` with the
+same compare, sequential, `cc -O2`; any correct sort gives the same result)
+takes 0.66 s.
 
 ## Not ported
 
