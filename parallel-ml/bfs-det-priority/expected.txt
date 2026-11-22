@@ -1,0 +1,5 @@
+num vertices: 4000000
+num edges: 39999948
+visited 4000000
+max dist 9
+check 1112458518

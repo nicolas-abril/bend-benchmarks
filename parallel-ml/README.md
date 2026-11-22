@@ -81,6 +81,7 @@ programs that make the quick set.
 | `bfs-det-dedup` | `bfs-det-dedup/main.sml`, `DedupBFS.sml`, `Dedup.sml`, mpllib `CountingSort` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.55 s | 1.09 s |
 | `reverb` | `reverb/main.sml`, mpllib `Signal`, `NewWaveIO` | 32,215,071 generated samples | `mangore-waltz.wav` (10,738,357 samples) | 1.3 s | 0.4 s |
 | `tape-delay` | `tape-delay/main.sml`, mpllib `Signal`, `NewWaveIO` | 128,860,284 generated samples | (not in `exp.json`; a WAV file) | 0.7 s | 0.38 s |
+| `bfs-det-priority` | `bfs-det-priority/main.sml`, `PriorityBFS.sml` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.93 s | 1.55 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2059,7 +2060,7 @@ Deviations:
   benchmark is not in `exp.json`), built in parallel in the program.
 - `main.sml` runs `diropt` unless `--no-dir-opt` is given, and `DedupBFS`'s
   `bottomUp` raises `Fail "not implemented yet"`, so a dense round would stop
-  the MaPLe program (this graph's eighth round is dense by its test); the port
+  the MaPLe program (this graph's seventh round is dense by its test); the port
   runs as with `--no-dir-opt`: `topDown` rounds only, no parity check.
 - The hashes: MaPLe takes `Util.hash64_2` of u (64-bit), its high 32 bits for
   the bucket and the whole word for the table slot. Here both come from
@@ -2140,6 +2141,39 @@ Deviations:
   hash of the 258 MB file is a good part of the time.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.78 s.
+
+## `bfs-det-priority`
+
+A deterministic breadth-first search from vertex 0 with `PriorityBFS.bfs`:
+rounds of `topDown` until the frontier is empty. A round scans the frontier's
+degrees (`SeqBasis.scan 10000`), and `parVisitMany` (as in `bfs`) runs
+`tryVisit (u, v)` on every out-edge: a priority update that, for an unvisited
+u, raises u's parent to v when v is larger (a compare-and-swap loop from the
+parent it read, -1 counting as below every vertex; Base's `Array.atomic.cas`
+here) and reports whether its update was the first one, from -1. The edge's
+slot gets u when it was, else -1; the next frontier is the slots that are not
+-1 (`Seq.filter`, `SeqBasis.filter 5000`), and a `parfor 5000` marks it
+visited. Every vertex's parent ends as its largest neighbour in the previous
+frontier, whatever the schedule. Prints `num vertices`, `num edges`,
+`visited` and `max dist`, as `main.sml` does, and an added `check`.
+
+The graph is `randSymmGraph` at n = 4,000,000 and d = 10, as in `bfs`.
+
+Deviations:
+- The graph and its size: as in `bfs` (`main.sml` reads a graph file; the
+  benchmark is not in `exp.json`), built in parallel in the program.
+- As in `bfs-det-dedup`, `PriorityBFS`'s `bottomUp` raises `Fail`, so the
+  port runs as with `--no-dir-opt` (`topDown` rounds only, no parity check).
+- -1 is 4294967295 in the `U32` parents, so the priority test is `old <> -1
+  andalso v <= old` (MaPLe's signed `v <= old`), and the update is the
+  compare-and-swap loop of the reference, not `Array.atomic.max`.
+- The visited flags are a `U32` array of 0 and 1.
+- The added last line, `check`, and `max dist`'s encoding: as in `bfs`.
+- As in `bfs`, the search does not speed up with threads here (about 1.0 s on
+  one thread and 1.3 s on ten, the graph build the rest).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`, every `tryVisit` in order) takes 3.5 s, most of it the sort.
 
 ## Not ported
 
