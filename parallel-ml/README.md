@@ -63,6 +63,7 @@ programs that make the quick set.
 | `ocaml-binarytrees5` | `ocaml-binarytrees5/main.sml` | `max_depth` 21 | `-max_depth 19` | 2.0 s | 0.6 s |
 | `ocaml-lu-decomp` | `ocaml-lu-decomp/main.sml` | a 2048 x 2048 matrix | `-mat_size 1024` | 1.6 s | 0.5 s |
 | `subset-sum` | `subset-sum/main.sml`, `SubsetSumTiled.sml`, `BoolTable2D.sml` | main.sml's bag, goal 10,010,021 | (not in `exp.json`; default) | 0.87 s | 0.32 s |
+| `dedup` | `dedup/dedup.sml`, mpllib `CountingSort`, `Tokenize` | the 8,000,000 tokens of 96,000,000 generated characters | `words256-shuffled.txt --verbose --no-output` | 2.2 s | 0.37 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1486,3 +1487,47 @@ Size: `main.sml`'s defaults (not in `exp.json`).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same tiles in
 the same order, a byte per cell) takes 0.20 s.
+
+## `dedup`
+
+The distinct tokens of a text of n = 96,000,000 characters, by `dedup.sml`'s
+`dedup op= hash1 hash2` over `Tokenize.tokens Char.isSpace`. The text (generated,
+in parallel, grain 5000) is 8,000,000 slots of 12 characters: slot t holds word
+`hash(t) mod 65536` of a generated vocabulary (3 to 11 capital letters) followed
+by newlines, so that, as in the harness's input, every word comes back about a
+hundred times (64,159 distinct tokens). `Tokenize.tokens` finds the token
+boundaries with `SeqBasis.filter 10000` and copies every token out of the text
+in parallel (`SeqBasis.tabulate 1024`). `dedup`: with 8,000,000 tokens,
+`bucketBits` is 8 and there are 512 buckets; `CountingSort.sort` puts token t in
+bucket `hash1 t mod 512` (488 blocks counted and sorted in parallel, `parfor 1`;
+the counts scanned, transposed by `SampleSort.transpose` and scanned again; the
+runs moved by `transposeBlocks`). `bucketTree` builds a tree over the buckets
+with `ForkJoin.par` at every split; each leaf is its bucket deduplicated by
+`serialHistogram` (a linear-probing table of `boundPow2` slots, keyed by
+`hash2`, the tokens compared with `op=`, then `compactFilter`). `indexApp 1024`
+writes the leaves into the result, the two sides of every node in parallel.
+`hash1` and `hash2` are `Util.hash` of `toWord`, `h = h * 31 + c` over a token's
+first 32 characters from 7 (`hash2` adds 1111111 first). Prints the number of
+tokens, the number of distinct tokens and `check`, a hash of what `dedup.sml`
+writes without `--no-output` (every distinct token followed by a newline,
+`h = h * 31 + byte`).
+
+Deviations:
+- The text is generated, not read: the harness runs
+  `words256-shuffled.txt --verbose --no-output`, 256 copies of a 64,531-word
+  list (16.5M tokens, one per line) shuffled by `shuf`. The vocabulary of
+  65,536 generated words drawn by `hash32` stands for the word list.
+- `toWord` is computed in 32 bits (`Word64` in MaPLe) and hashed with
+  `Util.hash32` for `Util.hash64`.
+- A token is its index: CountingSort moves token indices, and a token's
+  characters are a range of a new array that holds the copied tokens at their
+  own positions (`Tokenize.tokens` copies each into its own `string`).
+- The output is hashed, not written (the harness passes `--no-output`); the
+  hash is computed sequentially, as the writing loop is. The `--verbose` timing
+  lines are not printed.
+- Only `CountingSort`'s blocked path is written; its sequential path (one block
+  or under 8192 tokens) is the blocked path with one block, which sorts the
+  same. A leaf's array has the length of its keys in the tree node (Bend arrays
+  are powers of two).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.88 s.
