@@ -1,0 +1,2 @@
+encode aaaa... to YWFh...: 1431666688
+decode YWFh... to aaaa...: 1073741824
