@@ -79,6 +79,7 @@ programs that make the quick set.
 | `dedup-entangled-fixed` | `dedup-entangled-fixed/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 0.64 s | 0.28 s |
 | `pure-skyline` | `pure-skyline/Skyline.sml`, `CityGen.sml`, mpllib `PureSeq` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
 | `bfs-det-dedup` | `bfs-det-dedup/main.sml`, `DedupBFS.sml`, `Dedup.sml`, mpllib `CountingSort` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.55 s | 1.09 s |
+| `reverb` | `reverb/main.sml`, mpllib `Signal`, `NewWaveIO` | 32,215,071 generated samples | `mangore-waltz.wav` (10,738,357 samples) | 1.3 s | 0.4 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2081,6 +2082,41 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`; each round keeps the first pair of each unvisited u, which is what the
 dedup keeps) takes 3.6 s, most of it the sort.
+
+## `reverb`
+
+mpllib's `Signal.reverb` on a generated mono sound of 32,215,071 samples at
+44.1 kHz, three times the length of the harness's `mangore-waltz.wav`. Four
+comb filters (`delay'` at 1931, 2213, 1747 and 1559 samples, gain 0.7) run in
+parallel (`par4`). `delay' D alpha` lays the samples out as rows of D and cuts
+them into strips of 600 columns (`parfor 1`); in a strip, the blocks of 50
+rows are summarised in parallel (`parfor 1`), the summaries are combed
+recursively by `delay'` with `alpha^50` (`Signal.pow`, by squaring), and the
+blocks are filled in parallel (`parfor 1`); below 10,000 samples a comb is
+`delaySequential`. The combs are summed (`Seq.tabulate`), passed through two
+all-pass filters (`allPass'` at 167 and 191, gain 0.6), the wet signal mixes in
+three early echoes and the fused reflections (`Seq.tabulate`, 1500 samples
+longer), and `NewWaveIO.compress 2.0` finds the maximum amplitude (a parallel
+reduce, grain 10,000, from 1.0) and compresses logarithmically (`Seq.map`);
+`Seq`'s loops have grain 5000. Prints `main.sml`'s `use -output` line, then
+the size and a hash of the WAV file `writeSound` writes with `-output`.
+
+Deviations:
+- The sound is generated: sample j is the 16-bit word `hash32(j) mod 2^16`,
+  read as `readSound` reads a 16-bit sample (signed, divided by 32768), so
+  white noise; `main.sml` reads a WAV file named on the command line. Its
+  length is three times the harness's input, so that one thread takes more
+  than a second.
+- `real` is `F32`; `Math.ln` is Base's `F32.log`; `Real.round` (ties to even)
+  is done by hand.
+- Added lines: `wav <size> bytes` and `check`, a hash (`h = h * 31 + byte`) of
+  the bytes `writeSound` would write (header, then each sample clamped,
+  `round (s * 32767)`, as a little-endian 16-bit word). The `read sound` line
+  (a timing) is not printed.
+- `compress`'s `Seq.map` writes into the wet signal's array, each lane reading
+  a slot before it writes it, rather than into a new array.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 1.0 s.
 
 ## Not ported
 

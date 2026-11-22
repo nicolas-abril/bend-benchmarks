@@ -1,0 +1,3 @@
+use -output file.wav to hear results
+wav 64433186 bytes
+check 608840871
