@@ -386,3 +386,37 @@ applied once per node).
 
 Expected output: as `tmap` (`tmap-std.c` prints the same line); the port
 prints `total: -1389607552` at 1000 on the interpreter, as `tmap-std.c` does.
+
+## msort (not in core)
+
+`test/fip/src/msort/msort-std.kk`, the FP^2 paper's "std" merge sort (Haskell's
+`Data.List.sort`: natural runs, then pairwise merges); the `fip` variant is
+`msort-fip`. No version in another language: checked against Python's sort
+(below). Not in core: `parallel-ml/msort` is a merge sort too.
+
+Split the input into maximal runs (`sequences`: a descending run is
+collected reversed, an ascending one reversed back), then merge adjacent runs
+pairwise until one list is left. Same input and driver as `qsort`.
+
+Size: n = 100,000, 100 sorts, the paper's size. Prints `total: -1490400` (the
+largest element times 100, as `qsort`). Bend, one thread: 3.1 s (9 MB).
+
+Deviations:
+- `sequences`, `descending` and `ascending` call each other, and `merge`
+  and `merge-all` recurse on values the checker does not see shrink: Koka
+  marks all of them `div`; here they are `@unsafe`.
+- Koka's pattern guards (`Cons(b, bs1) | a > b`) are helpers taking the
+  test as a `Bool` (`desc.at`, `asc.at`), with the list rebuilt for the
+  fall-through case (`sequences(b <> bs1)`).
+- `merge` holds both heads and takes Koka's test `x > y` as its first
+  parameter (`merge.go`), looking at the next head of the list it took
+  from; Koka's `merge(xs, yy)` re-matches `xs`. The same merge, without
+  rebuilding the head it keeps (the first spelling, which re-consed it,
+  ran in 4.5 s).
+- int32 comparisons are signed on `U32` bit patterns.
+
+Expected output: the largest element times 100 is the `qsort` total, which
+the C transcription in `qsort/reference/` prints. That the sort is a sort: a
+variant of the port printing the sum of x times (i + 1) over the sorted list
+(i from 0) prints 2251650523 at 100,000 and 1373813705 at 1000 (on the
+interpreter too), as Python's `sorted` on the same int32s does.
