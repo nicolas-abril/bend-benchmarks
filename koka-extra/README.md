@@ -370,3 +370,19 @@ checked against `rbtree-clrs.c`: the sum of key times depth over one tree is
 3773225458 at 100,000 keys and 4359318 at 1000 in both the C program
 (modified to print it) and a variant of the port (also on the interpreter,
 at 1000).
+
+## tmap-std (not in core)
+
+`test/fip/src/tmap/tmap-std.kk`, the FP^2 paper's "std" tree map, the plain
+recursive map `Bin(map(l), f(x), map(r))`, with `tmap`'s driver; `tmap/reference/`
+has the paper's C versions of both.
+
+Size: n = 100,000, 1000 rounds. Prints `total: 808067456`. Bend, one thread:
+0.69 s (8 MB); `tmap-std.c`: 1.7 s.
+
+Deviations: as `tmap` (no zipper here: the map recurses on both subtrees,
+`U32.inc` written in place of Koka's closure, as a closure is affine and is
+applied once per node).
+
+Expected output: as `tmap` (`tmap-std.c` prints the same line); the port
+prints `total: -1389607552` at 1000 on the interpreter, as `tmap-std.c` does.
