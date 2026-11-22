@@ -1,0 +1,7 @@
+# The six programs of the brief: the five AWFY macro benchmarks and Bounce.
+bounce/main.bend
+cd/main.bend
+deltablue/main.bend
+havlak/main.bend
+json/main.bend
+richards/main.bend
