@@ -1,0 +1,6 @@
+block-width 80
+num-seams 200
+height 593
+width 2658
+use -output XXX.gif to see result
+check 4280359714

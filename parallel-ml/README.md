@@ -64,6 +64,7 @@ programs that make the quick set.
 | `ocaml-lu-decomp` | `ocaml-lu-decomp/main.sml` | a 2048 x 2048 matrix | `-mat_size 1024` | 1.6 s | 0.5 s |
 | `subset-sum` | `subset-sum/main.sml`, `SubsetSumTiled.sml`, `BoolTable2D.sml` | main.sml's bag, goal 10,010,021 | (not in `exp.json`; default) | 0.87 s | 0.32 s |
 | `dedup` | `dedup/dedup.sml`, mpllib `CountingSort`, `Tokenize` | the 8,000,000 tokens of 96,000,000 generated characters | `words256-shuffled.txt --verbose --no-output` | 2.2 s | 0.37 s |
+| `seam-carve-index` | `seam-carve-index/SCI.sml`, `VerticalSeamIndexMap.sml`, `main.sml` | the index of 200 seams of a generated 2658 x 593 image | (not in `exp.json`; default `-num-seams 100`) | 0.95 s | 0.5 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1531,3 +1532,39 @@ Deviations:
   are powers of two).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.88 s.
+
+## `seam-carve-index`
+
+`SCI.makeSeamCarveIndex`, the sibling of `seam-carve` (`README`: it computes
+the order in which pixels are removed, so that any intermediate image can be
+generated): 200 seams of the same generated 2658 x 593 image. The image is
+never copied: `VerticalSeamIndexMap` keeps a displacement per pixel, and pixel
+(i, j) of the carved image is (i, j + d(i, j)) of the original. Each seam
+fills the least seam energies with `seam-carve`'s triangular blocked DP
+(strips of 41 rows, 80-wide upper triangles in parallel, then the lower
+triangles in parallel, `parfor 1`), into one buffer reused with the current
+width as its row stride; a cell's energy is computed as the cell is filled,
+through the map (`Color.distance`, the root of the summed squared byte
+differences, to the pixel on the right and the one below; +inf in the last
+column, 0 in the last row). The seam is found as in `seam-carve` (a parallel
+reduce, grain 1000, then traced up sequentially); each of its pixels is marked
+with the seam's number in the index X (`Seq.foreach`, sequential below its
+grain of 5000), and `VSIM.carve` shifts the map left past the seam, rows in
+parallel (`parfor 1`). Prints `block-width` (`SCI.sml` prints it as it loads),
+`num-seams`, `height`, `width` and the `use -output` line, then a `check` line.
+
+Deviations:
+- The image is `seam-carve`'s generated one (pixel k is the low 24 bits of
+  `hash32(k)`); `main.sml` reads a PPM file named on the command line.
+- `real` is `F32`; a pixel is one `U32` holding its three bytes; X's -1 is
+  `U32` 4294967295.
+- An added last line, `check`, a hash of X (`h = h * 31 + x`, row by row),
+  since `main.sml` prints the index only as a GIF (`-output`).
+- X's -1 fill and the map's zero fill are `Array.new`'s fill rather than
+  parallel loops (`parfor 4000`, `SeqBasis.tabulate 4000`).
+- Size: 200 seams, twice `main.sml`'s default (the harness does not run this
+  program), so that one thread takes about a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `seam-carve`'s check
+with the map and the index, and the row-wise DP, which gives the same values)
+takes 0.65 s.
