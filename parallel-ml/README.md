@@ -62,6 +62,7 @@ programs that make the quick set.
 | `lu` | `lu/main.sml`, `Lu_kji.sml`, `DenseMatColMajor.sml`, `Mult.sml` | 1024 x 1024 | (not in `exp.json`; default `-n 10000`) | 1.3 s | 0.39 s |
 | `ocaml-binarytrees5` | `ocaml-binarytrees5/main.sml` | `max_depth` 21 | `-max_depth 19` | 2.0 s | 0.6 s |
 | `ocaml-lu-decomp` | `ocaml-lu-decomp/main.sml` | a 2048 x 2048 matrix | `-mat_size 1024` | 1.6 s | 0.5 s |
+| `subset-sum` | `subset-sum/main.sml`, `SubsetSumTiled.sml`, `BoolTable2D.sml` | main.sml's bag, goal 10,010,021 | (not in `exp.json`; default) | 0.87 s | 0.32 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1454,3 +1455,34 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, vectorized by the
 compiler) takes 0.24 s.
+
+## `subset-sum`
+
+Decides whether a sub-bag of `main.sml`'s default bag of 30 positive integers
+(`1,5,1,...,10,10000000,10000`) sums to the default goal, 10,010,021, and finds
+one, with `SubsetSumTiled` (the default `-impl tiled`): a table of 31 x
+10,010,022 booleans (`BoolTable2D`, row-major), cell (i, j) saying whether a
+sub-bag of `bag[i ..]` sums to j, from cells (i + 1, j) and (i + 1, j - bag[i]).
+`BoolTable2D.new` clears the table with `ForkJoin.parfor 1000`. `do_tile` fills
+a tile of rows [il, ih) and columns [jl, jh): at most 1000 cells row by row
+from the bottom; a one-row tile with a parallel loop over its columns; a
+one-column tile from the bottom; else the bottom-left quarter, then the
+top-left and bottom-right quarters in parallel (`ForkJoin.par`), then the
+top-right one. `reconstruct_path` walks the table from (0, goal). Prints
+`main.sml`'s lines: the bag, the goal, `unsafe_skip_table_set? no`,
+`impl tiled` and `result SOME <3,2,1,5,10,10000000,10000>`.
+
+Deviations:
+- The one-row tile's `ForkJoin.parform` takes no grain (MPL's automatic
+  parallelism management decides); the port halves it down to ranges of 1000
+  columns, the size of a sequential tile. A grain of 10,000 runs within 10% of
+  it.
+- A cell is a `U32` (0 or 1) rather than a `Word8`: the table takes 2.1 GB
+  (310 million cells, in a Bend array of 2^29 slots).
+- The largest bag element (and so the goal) is multiplied by the number of
+  command-line words, so that the work is not a literal.
+
+Size: `main.sml`'s defaults (not in `exp.json`).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same tiles in
+the same order, a byte per cell) takes 0.20 s.
