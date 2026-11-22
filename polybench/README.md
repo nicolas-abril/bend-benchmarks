@@ -23,6 +23,7 @@ four kernels of the quick set.
 | `syrk` | `linear-algebra/blas/syrk` | N, M = 1800, 1500 | 30x20 / 80x60 / 240x200 / 1200x1000 / 2600x2000 | 0.87 s | 0.99 s |
 | `syr2k` | `linear-algebra/blas/syr2k` | N, M = 1200, 1000 (LARGE) | 30x20 / 80x60 / 240x200 / 1200x1000 / 2600x2000 | 0.59 s | 0.70 s |
 | `trmm` | `linear-algebra/blas/trmm` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.37 s | 0.38 s |
+| `2mm` | `linear-algebra/kernels/2mm` | NI, NJ, NK, NL = 800, 900, 1100, 1200 (LARGE) | 16x18x22x24 / 40x50x70x80 / 180x190x210x220 / 800x900x1100x1200 / 1600x1800x2200x2400 | 1.14 s | 1.14 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -250,3 +251,15 @@ Deviations:
 - `init_array` leaves A's upper triangle unset (the kernel never reads it); the
   port's array holds 0 there.
 - The two sizes are multiplied by the number of command-line words.
+
+## `2mm`
+
+Two matrix products, `D = alpha A B C + beta D` (alpha = 1.5, beta = 1.2):
+`tmp[i][j]` = the sum over k of `alpha * A[i][k] * B[k][j]`, then `D[i][j]` is
+scaled by beta and adds `tmp[i][k] * C[k][j]` over k. The data is `init_array`'s.
+Size NI, NJ, NK, NL = 800, 900, 1100, 1200: PolyBench's LARGE, its default.
+
+Deviations:
+- The sums accumulate in a local (from 0 for `tmp`, from `beta * D[i][j]` for D),
+  in the same order, and are written once.
+- The four sizes are multiplied by the number of command-line words.
