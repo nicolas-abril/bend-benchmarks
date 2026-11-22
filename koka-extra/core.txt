@@ -2,3 +2,4 @@
 # programs of kinds not elsewhere in the repository.
 rbtree-del/main.bend
 qsort/main.bend
+splay/main.bend

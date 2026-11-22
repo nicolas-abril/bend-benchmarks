@@ -94,3 +94,44 @@ Deviations:
 
 Expected output: the C transcription prints `total: -1490400` at 100,000 and
 `total: -1663073520` at 1000, as the port does (the interpreter too, at 1000).
+
+## splay
+
+`test/perf/sets/splay-trees-fbip.kk` (`count-splay-trees-fbip`), with the
+input of `test/perf/sets/testsuite.kk` (`rand-list`); both are in
+`reference/`, with `splay-check.py`, a Python transcription of the two written
+for this repository to check the output. There is no other version in the
+Koka repository.
+
+Draw n integers in [0, 10n) with the Wichmann-Hill generator (each consed onto
+a list), insert them into a splay tree from the head of the list, then for
+i = 1..n test membership, counting the hits. Insert and member walk down
+building a zipper (`LeftChild`/`RightChild` with the parent's key and the
+other subtree) and then `splay` the node found, or the new node, or the last
+node on the path, to the root by zig-zig and zig-zag steps; the tree each
+operation returns is the next one's input.
+
+Size: n = 1,000,000 (testsuite.kk runs 1, 5 and 10 million). Prints `95312`.
+Bend, one thread: 0.83 s (48 MB); the Python transcription: 6.7 s.
+
+Deviations:
+- The draws are computed exactly in integers. Koka computes r = (s1/30269 +
+  s2/30307 + s3/30323) mod 1.0 and the draw floor(max r) in float64; the port
+  takes r as the fraction F / D, D = 30269 * 30307 * 30323 (below 2^45),
+  and the draw as floor(F max / D) by decimal long division in `Nat`s (max is
+  10^7 times the length of `IO.args`; each step stays below 10 D < 2^48). For
+  every one of the 1,000,000 draws this equals the float64 result (checked in
+  Python); the two would differ only when max r is within about 1e-9 of an
+  integer.
+- Koka's local functions `go`/`go2` (capturing `v`) are top-level defs taking
+  `v`; their `if v <= b` and `if v == b` choices are a `Bool` or `Cmp`
+  parameter computed one level up (the patterns look at the child's key), as
+  in `perceus/rbtree`.
+- `splay` takes the zipper first and the node second (the zipper is what
+  shrinks); Koka's `container` is `Top`.
+- `member` returns a pair that the counting loop takes as a parameter.
+
+Expected output: `splay-check.py` prints 95312 at 1,000,000 (and the number of
+distinct draws in 1..n, counted with a Python set, is 95312 too). At n = 1000
+(draws below 10,000) the port, compiled and on the interpreter, prints 100,
+as `splay-check.py 1000` does.
