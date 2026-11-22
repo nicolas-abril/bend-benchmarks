@@ -25,6 +25,7 @@ programs that make the quick set.
 | `bignum-add` | `bignum-add/main.sml`, `MkAdd.sml`, `Bignum.sml` | two 100,000,000-digit bignums | (not in `exp.json`; default `-n 100000000`) | 0.97 s | 0.29 s |
 | `bignum-add-opt` | `bignum-add-opt/Add.sml`, `bignum-add/Bignum.sml` | two 100,000,000-digit bignums | `-n 500000000` | 0.77 s | 0.25 s |
 | `primes` | `primes/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | `-N 100000000` | 0.95 s | 0.70 s |
+| `primes-simple-bool` | `primes-simple-bool/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.96 s | 0.70 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -450,8 +451,8 @@ other parallel loops of the `primes*` ports.
 Deviations:
 - The flags are `U32` (0 marked, 1 unmarked), not `Word8`: Bend has no byte
   array. The primes are `U32`.
-- `Math.sqrt` is `F32.sqrt` (computed in double and rounded); for every n up to
-  2^32 the floor of its root is the integer square root or one less, and
+- `Math.sqrt` is `F32.sqrt` of the `F32` nearest n (computed in double and
+  rounded); for large n its floor can be one off the integer square root, and
   either bounds the sieving primes correctly. At n = 10^8 it is 10,000.
 - As in MaPLe, the lanes of two primes can unmark the same flag (a number with
   both as factors); they write the same value. Bend's `@unsafe`
@@ -472,3 +473,20 @@ Size: the harness's `-N 100000000` (also `primes.sml`'s default).
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, byte flags, the
 filter as one counting pass and one writing pass, which gives the same array)
 takes 0.44 s.
+
+## `primes-simple-bool`
+
+`primes` with `bool` flags (`true` marked) in place of `Word8` ones (`0w0`
+marked); otherwise the same program, sieve, filter and output. In MaPLe the
+two differ in the flag array's layout (a `bool` takes 4 bytes, a `Word8` one,
+as the benchmark's README says); in Bend both are `U32` arrays, so this port
+differs from `primes` only in the flag values (1 marked, 0 unmarked) and runs
+in the same time.
+
+Deviations: those of `primes`.
+
+Size: `primes.sml`'s default, `-N 100000000` (the harness does not run this
+program).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `_Bool` flags)
+takes 0.45 s.
