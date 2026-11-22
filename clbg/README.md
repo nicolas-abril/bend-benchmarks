@@ -329,3 +329,40 @@ Deviations:
 Expected output: the C reference (with `#include <malloc.h>` removed, for
 macOS) and the Haskell reference print the same lines at 21; at N = 10 the
 port (compiled and on the interpreter) prints the archive's `10_out`.
+
+## mandelbrot (not in core)
+
+Follows `mandelbrot.gcc-8.gcc` (C, by Greg Buchholz, one pixel at a time);
+`reference/` also has `mandelbrot.ocaml-6.ocaml` (OCaml, by Paolo Ribeca) and
+`mandelbrot-f32.c`, the C program with every `double` a `float`, written for
+this repository as the check of the port. Not in `core.txt`:
+`bend-runtime/mandelbrot` is the same kind of work.
+
+For each pixel of an N x N grid over [-1.5, 0.5] x [-1, 1], iterate z = z^2 + c
+up to 50 times while |z|^2 <= 4; a pixel is set if it never escaped. The
+bitmap goes out in PBM's binary format (`P4`, eight pixels a byte, each row
+padded to a byte).
+
+Size: N = 6000 (the Benchmarks Game draws 16000). Prints `bytes 4500013`,
+`fnv1a 633074302`. Bend, one thread: 1.25 s; the C reference: 1.3 s.
+
+Deviations:
+- F32 instead of double. In F32, 762 of the 36,000,000 pixels (in 761 bytes)
+  come out differently from the double reference at 6000 (points near the
+  boundary that escape at a different iteration, or not at all), so the
+  port's output is not the reference's: it equals `mandelbrot-f32.c`'s,
+  which runs the reference's operations in the same order in `float`.
+  The double reference's digest at 6000 is `bytes 4500013`, `fnv1a
+  1400150236`.
+- The bitmap is not written: the port prints the byte count and FNV-1a hash
+  of the PBM file, as `clbg/digest.c` computes them from a program's output
+  (the file is 4.5 MB at 6000, and binary).
+- The inner loop counts down a fuel of 50 iterations and takes the escape
+  test as a parameter; the last test is the pixel's bit, as in the
+  reference.
+
+Expected output: `mandelbrot-f32.c` (`cc -O3 -ffp-contract=off`) piped through
+`clbg/digest.c` prints the two lines above at 6000, and the archive's
+`200_out`'s size at 200 (the port's hash at 200, `1624217099`, is the f32
+program's; the double C and OCaml references print the archive's `200_out`
+exactly).
