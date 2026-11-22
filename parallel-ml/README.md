@@ -84,6 +84,7 @@ programs that make the quick set.
 | `bfs-det-priority` | `bfs-det-priority/main.sml`, `PriorityBFS.sml` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.93 s | 1.55 s |
 | `range-tree` | `range-tree/RangeTree.sml`, `main.sml`, mpllib `AugMap` | 1,000,000 points, 50,000 queries | `-n 1000000 -q 1000000` | 2.8 s | 0.75 s |
 | `bfs-tree-entangled-fixed` | `bfs-tree-entangled-fixed/main.sml`, `NondetBFS.sml` | BFS with path lists on `randSymmGraph` of 2,000,000 vertices, degree 10 | (not in `exp.json`) | 1.15 s | 0.96 s |
+| `interval-tree` | `interval-tree/IntervalTree.sml`, `main.sml` | 1,000,000 intervals, 50,000 stab queries | (not in `exp.json`; default `-n 1000000 -q 10000`) | 2.2 s | 0.32 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2264,6 +2265,53 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`, the claims in order, a list kept as its first vertex, the parent)
 takes 1.9 s, most of it the sort.
+
+## `interval-tree`
+
+Stab counts of q = 50,000 points against n = 1,000,000 intervals, with
+`main.sml`'s default `-impl tree` and `-leaf-size 100` (`IntervalTree.sml`).
+Interval i is `randSeg (2i)`: `p = randRange 1 max (2i)` and the end
+`randRange p (p + 1 + (max - p) div 100) (2i + 1)`, `max = 10^9`, tabulated in
+parallel (grain 5000); query i is `randRange 1 max (2n + i)`. `make_tree` sorts
+the intervals by start (mpllib's `Mergesort.sort`, as in `collect`), cuts them
+into chunks of 100 and joins them with `SeqBasis.reduce 10 join Empty`. `join`
+is a treap join: at more than 100 intervals it exposes the roots of both trees
+(a chunk splits at its middle) and keeps the one of higher priority
+(`hash64_2` of the key) on top, joining its inner side with the other tree;
+`make_node` sets a node's aug to the largest end below it, or makes a chunk at
+100 intervals or fewer. The queries are `SeqBasis.tabulate 1`, in parallel:
+`stab_count` runs the two sides of every node in parallel (`ForkJoin.par`),
+skipping the left side when its aug is at most x and the right when x is at
+most the key, and counts a chunk's intervals one by one. Prints what
+`main.sml` prints: n, q, the impl, the leaf size, and the total, minimum,
+rounded average and maximum of the counts.
+
+Deviations:
+- `Util.hash32` for `Util.hash64`, with an unsigned `mod`, and
+  `Util.hash32_2` for `Util.hash64_2` (the priorities).
+- `aug_zero` is 0 rather than `minInt`: every end is at least 1 and every query
+  at least 1, so the tests `get_aug_val left <= x` come out the same.
+- A chunk is a slice (start, length) of the sorted intervals while the tree is
+  built; MaPLe makes the chunks of `make_node` and of small `join`s by
+  `Seq.tabulate` over the tree, which copies exactly such a slice (every tree
+  here holds a contiguous run of the sorted intervals), so the port makes the
+  slice instead. A node also keeps the start of its run (to make those slices).
+- Before the queries, every chunk's intervals are copied into the tree as a
+  list (one parallel pass, not in MaPLe), so that the queries share only the
+  tree: reading the chunks from the shared array needs an `Array.fork` at every
+  node of every query, and those forks of one array from all lanes made the
+  queries slower on 10 threads than on 1. A chunk's count still walks its
+  intervals one by one.
+- The sums of the counts (`Seq.reduce`) are one sequential loop over the
+  50,000 counts. The `tick:` timing lines are not printed; `-impl search` is not
+  ported.
+- Size: five times `main.sml`'s default of 10,000 queries (the harness does not
+  run `interval-tree`), so that one thread takes about two seconds.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.17 s, but it
+counts with two binary searches per query (`#{k <= x} - #{v <= x}` over the
+sorted starts and ends), not a tree: it checks the counts, which do not depend
+on the tree.
 
 ## Not ported
 
