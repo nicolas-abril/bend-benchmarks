@@ -74,6 +74,7 @@ programs that make the quick set.
 | `pure-quickhull` | `pure-quickhull/main.sml`, `Quickhull.sml`, `Split.sml`, mpllib `PureSeq` | 20,000,000 points in a disc | (not in `exp.json`; default `-N 100000000`) | 1.0 s | 0.18 s |
 | `pure-nn` | `pure-nn/nn.sml`, mpllib `PureSeq`, `CountingSort` | 2,000,000 points in a square | (not in `exp.json`; default `-N 1000000`) | 0.77 s | 0.20 s |
 | `to-gif` | `to-gif/main.sml`, mpllib `GIF`, `SeqBasis` | a generated 2658 x 2372 image | (not in `exp.json`; a PPM file) | 1.5 s | 0.74 s |
+| `dedup-entangled` | `dedup-entangled/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 1.5 s | 0.24 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1901,6 +1902,57 @@ Deviations:
   sample, which always beats the starting `(black, ~1)`.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.32 s.
+
+## `dedup-entangled`
+
+Deduplicates n = 20,000,000 keys, key i being `Util.hash i` (`Seq.tabulate`,
+grain 5000), with `NondetDedup.sml`'s phase-concurrent hash table (Shun and
+Blelloch's ordered linear probing): `Hashtbl.create` makes a table of 4n slots
+and clears it with `parfor 10000`; a `parfor 100` inserts the keys, each
+probing from `hash(key) mod 4n`: an equal key ends the probe, a greater one
+moves it on to the next slot, and a smaller one or an empty slot is replaced by
+compare-and-swap, the probe carrying on with the key it held (or retrying the
+slot if the swap failed). `Hashtbl.keys` reads the keys out in table order
+with `SeqBasis.tabFilter 10000`: blocks of 10,000 slots filter their keys into
+a temporary array and count them in parallel (`tabulate 1`), the counts are
+scanned (`SeqBasis.scan 10000`), and a parallel loop over the blocks (grain
+`4n div outSize`) copies them out. Without `--no-output`, `NondetDedup.sml`
+prints every distinct key on its own line; the port prints `distinct` and their
+number, and `check`, a hash of the keys in that order (`h = h * 31 + key`).
+
+The benchmark exists to stress MaPLe's memory management: the table holds
+`int option`s, and each `SOME x` is allocated by the task inserting x, so a
+task that probes the table loads, and CASes away, objects that a concurrent
+task allocated. MaPLe calls this entanglement (an access to memory allocated by
+a task that is neither the accessor nor its ancestor) and must detect and
+manage it, since it breaks the disentanglement its per-task heaps rely on
+(`dedup-entangled-fixed` allocates the options beforehand to avoid it). Bend
+has no such distinction: its heap is shared by every lane, without per-task
+heaps or a collector to tell objects apart by the task that made them, so the
+port is the same algorithm over plain values. The table is an `Array<U32>` (0
+for `NONE`, key + 1 for `SOME key`) shared by every lane through `@unsafe`
+`Array.fork`; the probes read it with plain reads and change it only with
+`Array.atomic.cas`.
+
+Deviations:
+- `Util.hash32` for `Util.hash`, taken mod 2^32 - 1 so that key + 1 fits a
+  slot; the keys are unsigned and compared unsigned, and the table hash is
+  `hash32(key) mod 4n` (MaPLe's keys are signed 64-bit integers, hashed with
+  `Util.hash` and taken as `~y mod n` when negative). `hash32` is a bijection,
+  so all keys are distinct, as MaPLe's 64-bit hashes are in practice.
+- An option is the slot's encoding above, not a pointer to a boxed option;
+  `MLton.eq (y, z)` (pointer equality after the CAS) is value equality.
+- The output is the count and a hash rather than every key; the `--verbose`
+  and `-repeat` options are not ported.
+- Size: a fifth of the default `-N 100000000` (the harness does not run it),
+  so that one thread runs about a second and a half (the table and its
+  temporary array take 1 GB).
+
+The final table does not depend on the order of the inserts (the point of the
+phase-concurrent table), so the output is deterministic.
+
+Reference: C (`reference/c/main.c`, sequential, the keys inserted in order,
+`cc -O2`) takes 0.33 s.
 
 ## Not ported
 
