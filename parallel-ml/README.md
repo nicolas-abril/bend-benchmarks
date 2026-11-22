@@ -24,6 +24,7 @@ programs that make the quick set.
 | `nqueens-simple` | `nqueens-simple/main.sml` | 13 x 13 board | (not in `exp.json`; default `-N 13`) | 1.5 s | 0.24 s |
 | `bignum-add` | `bignum-add/main.sml`, `MkAdd.sml`, `Bignum.sml` | two 100,000,000-digit bignums | (not in `exp.json`; default `-n 100000000`) | 0.97 s | 0.29 s |
 | `bignum-add-opt` | `bignum-add-opt/Add.sml`, `bignum-add/Bignum.sml` | two 100,000,000-digit bignums | `-n 500000000` | 0.77 s | 0.25 s |
+| `primes` | `primes/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | `-N 100000000` | 0.95 s | 0.70 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -425,3 +426,49 @@ digits, the scan of the block totals sequential). Size: `main.sml`'s default of
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, with
 `SequentialAdd.sml`'s carry loop) takes 0.39 s.
+
+## `primes`
+
+Every prime up to n = 100,000,000 by `primes.sml`'s recursive parallel sieve:
+`primes n` finds the primes up to `floor (sqrt n)` recursively, marks every flag
+0 to n (`parfor`, grain 10,000), and, in parallel over those primes (`parfor 1`),
+unmarks the multiples `2p, 3p, ..` of each prime p (`parfor`, grain 4096). Then
+`SeqBasis.filter 4096` collects the marked numbers of 2 to n: blocks of 4096
+count their marked flags in parallel (`tabulate 1`), `SeqBasis.scan 4096` gives
+each block its offset (with 24,415 blocks, above its grain, it takes its blocked
+path: block sums in parallel, a scan of the sums, each block scanned in
+parallel), and the blocks write their primes in parallel (`parfor 1`). Prints
+`number of primes` and `Util.summarizeArray 8` of the primes, as `primes.sml`
+does.
+
+`ForkJoin.parfor g (i, j)` is MaPLe's: a range of at most g elements is a
+sequential loop, a longer one is split at its middle and both halves run in
+parallel. The port writes it once, as a template over the state the lanes
+share (one, two or three arrays, forked and joined together), as are the
+other parallel loops of the `primes*` ports.
+
+Deviations:
+- The flags are `U32` (0 marked, 1 unmarked), not `Word8`: Bend has no byte
+  array. The primes are `U32`.
+- `Math.sqrt` is `F32.sqrt` (computed in double and rounded); for every n up to
+  2^32 the floor of its root is the integer square root or one less, and
+  either bounds the sieving primes correctly. At n = 10^8 it is 10,000.
+- As in MaPLe, the lanes of two primes can unmark the same flag (a number with
+  both as factors); they write the same value. Bend's `@unsafe`
+  `Array.fork` hands both lanes the same array, as MaPLe's shared array is.
+- The scan of the block sums in `SeqBasis.scan`'s blocked path is sequential:
+  for any `U32` n there are at most 4096 sums, under the scan's grain, which is
+  where MaPLe's recursion would stop too.
+- An added last line, `check`, a hash of every prime (`h = h * 31 + p`, in order).
+- Parallel speedup is low (about 1.4x on 10 threads): the unmarking is
+  dominated by the first primes (p = 2 alone writes 50 million flags), which
+  the `parfor 1` over the primes puts in one corner of its fork tree; MaPLe's
+  work stealing rebalances that, while Bend's scheduler hands every task to a
+  core once. The one-thread time includes about 0.25 s of `Array.new` for the
+  2^27 flags (MaPLe's `ForkJoin.alloc` does not initialize).
+
+Size: the harness's `-N 100000000` (also `primes.sml`'s default).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, byte flags, the
+filter as one counting pass and one writing pass, which gives the same array)
+takes 0.44 s.
