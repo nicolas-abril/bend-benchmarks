@@ -1,5 +1,8 @@
-# The curated set: deletion, quicksort, splay and finger trees, and two FP^2
-# programs of kinds not elsewhere in the repository.
+# The curated set: red-black deletion, list quicksort, splay trees, finger
+# trees, and one FP^2 program of a kind not elsewhere in the repository
+# (tmap, a zipper traversal of a shared tree). Left out of core: the other
+# FP^2 variants and Koka benchmarks (README.md), which repeat these kinds of
+# work or perceus/'s.
 rbtree-del/main.bend
 qsort/main.bend
 splay/main.bend
