@@ -1,0 +1,7 @@
+num vertices: 4000000
+num edges: 39999948
+max-num-paths 124
+maxdep 3999999
+avgdep 7.094096
+visited 4000000
+use -outfile XXX to see result

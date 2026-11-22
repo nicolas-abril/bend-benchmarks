@@ -88,6 +88,7 @@ programs that make the quick set.
 | `interval-tree-old` | `interval-tree-old/new-main.sml`, `IntervalTree.sml`, mpllib `AugMap` | 1,000,000 intervals, 100 report-all queries | (not in `exp.json`; default `-n 1000000 -q 100`) | 1.1 s | 0.21 s |
 | `max-indep-set` | `max-indep-set/MIS.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | MIS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.69 s | 0.53 s |
 | `low-d-decomp` | `low-d-decomp/ldd-alt.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | LDD (b = 0.3) of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.18 s | 0.39 s |
+| `centrality` | `centrality/BC.sml`, `main.sml`, `OffsetSearch.sml` | BC from vertex 0 of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.56 s | 1.12 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2450,8 +2451,60 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`) takes 3.5 s, most of it the sort.
 
+## `centrality`
+
+Single-source betweenness centrality from vertex 0 with `BC.bc`. Forwards, the
+shortest-path counts: rounds of `edgeMap` from the source until the frontier is
+empty, each dense when the frontier and its out-degree pass `M div 20`
+(`shouldProcessDense`, a `SeqBasis.reduce 10000`). `edgeMapSparse` scans the
+frontier's degrees (`SeqBasis.scan 10000`) and `parVisitMany` (as in `bfs`)
+visits the out-edges: an unvisited vertex is claimed by a compare-and-swap of
+its round number and goes to the next frontier, and every edge into a vertex
+not reached before this round adds the frontier vertex's count to it
+(`tryPushUpdateState`); the next frontier is `filterFrontier`
+(`SeqBasis.filter 5000`). `edgeMapDense` flags the frontier and runs
+`SeqBasis.tabFilter 1000` over the vertices, each unvisited one summing its
+frontier neighbours' counts. Backwards, the dependencies: `invNumPaths` is
+`1 / numPaths` (`parfor 10000`), and over the forward frontiers, last first,
+each is marked with its round number and every unmarked vertex adds
+`deps[u] + invNumPaths[u]` for its neighbours u in the frontier. The result is
+`deps / invNumPaths` (`tabulate`). Prints `num vertices`, `num edges`,
+`max-num-paths` (a `SeqBasis.reduce 10000` of the counts), `maxdep`, `avgdep`,
+`visited` and the `-outfile` hint, as `main.sml` does.
+
+The graph is `randSymmGraph` at n = 4,000,000 and d = 10, as in `bfs`: ten
+forward rounds, the three with the largest frontiers dense.
+
+Deviations:
+- The graph: the MaPLe harness reads `rmat-10M-symm-bin`; this port generates
+  `randSymmGraph` (as in `bfs`), at 4 million vertices for the time on one
+  thread, built in parallel in the program.
+- `real` is `F32` (`invNumPaths`, `deps`, the result), printed by `F32.show`.
+- The backward rounds are all dense (MaPLe picks dense or sparse as forwards).
+  A sparse backward round adds into `deps[v]` from several frontier vertices
+  at once (a compare-and-swap loop), so the float sum's order, and its last
+  bits, would depend on the schedule; a dense round sums each vertex's
+  frontier neighbours in its list order, so the output is the same on every
+  run and thread count. The sums are the same terms either way.
+- `tryPushUpdateState` on the integer path counts is `Array.atomic.add` (its
+  compare-and-swap loop adds the same amount); on a dense vertex the state is
+  written whenever a frontier neighbour was found (MaPLe skips the write when
+  the value did not change; the result is the same).
+- `maxdep`, `avgdep` and `visited` are three `SeqBasis.reduce 10000` in
+  MaPLe; here one reduce over the same blocks and tree takes all three, so the
+  float results are the same. (`visited` counts `result >= 0.0`, every
+  vertex, as in MaPLe.)
+- The path counts are `U32` (they reach 124 here). The initial arrays are
+  allocated with their values, not tabulated in parallel.
+- The `parity check in` and per-round timing lines are not printed.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`,
+the graph built with `qsort`, the same rounds and float order) takes 3.5 s,
+most of it the sort.
+
 ## Not ported
 
 - `gif-encode`: its `main.sml` is unfinished at 3831357ad8 (it stops at `val imageData =`, has no `.mlb`, and its `-width`/`-height` options have no default), so there is no program to port.
 - `bfs-tree-entangled`: its `NondetBFS` claims a vertex by a compare-and-swap on the array of parent lists itself (`vertex list option array`, `tryUpdateSome`); Base's atomics work on `Array<U32>` only, and moving the claim to a flag array is exactly `bfs-tree-entangled-fixed`, which is ported.
 - `connectivity`: it does not build at 3831357ad8: `connectivity.mlb` names `../ldd/LDD.sml`, which is not in the suite, `Connectivity.sml` calls `AdjInt.contract`, which mpllib 06b8a55d60 does not have, and `low-d-decomp/LDD.sml` (the likely `ldd/LDD.sml`) calls `AdjInt.edge_map` with an older signature.
+- `spanner`: it does not build at 3831357ad8 (`spanner.mlb` names `../ldd/LDD.sml`, which is not in the suite, and `low-d-decomp/LDD.sml` calls `AdjInt.edge_map` with an older signature), and its table of cluster pairs has `num_clusters^2` entries: with `ldd-alt.sml`'s LDD at its default k = 3 (b = ln n / 6), a 4,000,000-vertex `randSymmGraph` has 544,663 clusters, about 3 * 10^11 entries.
