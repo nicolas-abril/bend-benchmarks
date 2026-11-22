@@ -54,6 +54,7 @@ programs that make the quick set.
 | `samplesort` | `samplesort/main.sml`, mpllib `SampleSort` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.6 s | 0.20 s |
 | `sparse-mxv` | `sparse-mxv/main.sml`, `MkMXV.sml`, mpllib `DelayedSeq` | 2,000,000 rows of 100 | (not in `exp.json`; default `-n 100000000`) | 0.54 s | 0.22 s |
 | `ocaml-nbody-imm` | `ocaml-nbody-imm/main.sml`, mpllib `PureSeq`, `SeqBasis` | 1024 bodies, 500 steps | `-n 500 -num_bodies 1024` | 1.7 s | 0.27 s |
+| `sparse-mxv-opt` | `sparse-mxv-opt/main.sml`, `SparseMxV.sml`, mpllib `SeqBasis` | 2,000,000 rows of 100 | `-n 200000000` | 0.50 s | 0.20 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1236,3 +1237,18 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `ocaml-nbody`'s)
 takes 0.95 s.
+
+## `sparse-mxv-opt`
+
+`sparse-mxv` written directly over `SeqBasis` (`SparseMxV.sml`), the version
+the harness runs: the same matrix and vector, the rows' sums tabulated with
+`SeqBasis.tabulate 100` (a `parfor` that halves the rows down to ranges of 100)
+rather than `DelayedSeq`'s blocks of 5000, and `rowSum` a `SeqBasis.reduce
+5000`, a fold of the 100 products from 0.0. Prints `correct? yes`, as with
+`-check`.
+
+Deviations: those of `sparse-mxv`. Size: the harness's `-n 200000000`
+(`main.sml` defaults to 100,000,000).
+
+Reference: C (`reference/c/main.c`, `sparse-mxv`'s, sequential, `cc -O2`)
+takes 0.35 s.
