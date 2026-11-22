@@ -302,3 +302,38 @@ Deviations:
 Expected output: no element of [1 .. n] is 0, so every search returns
 `Nothing` and the count is 0 (the port prints 0 compiled and, at n = 1000,
 on the interpreter).
+
+## rbtree-fip (not in core)
+
+`test/fip/src/rbtree/rbtree-fip.kk`, the FP^2 paper's `fip` red-black tree
+(insertion with a zipper, the frame-limited algorithm of ICFP'22);
+`reference/` also has `rbtree-fip-icfp.kk` (the same algorithm with the
+balanced node passed as separate fields plus a unit token),
+`test/bench/koka/rbtree-fbip.kk` (the same algorithm again, under its ICFP'22
+name, run once at 4,200,000 keys) and `rbtree-fip-check.py`, a Python
+transcription written for this repository. Those two Koka files are not
+ported separately.
+
+`ins` walks down to the key, pushing each node it leaves on a zipper
+(`NodeL` keeps the right subtree, `NodeR` the left one); at a leaf, `balance`
+goes back up with a new red node, fixing red-red violations by recoloring and
+rotating through the zipper, and `rebuild` zips the rest of the path back
+without changes. 10,000,000 / n times: insert n-1 down to 0 into an empty
+tree and count the keys whose value is true.
+
+Size: n = 100,000, 100 trees, the paper's size. Prints `total: 1000000`.
+Bend, one thread: 1.3 s (8 MB).
+
+Deviations:
+- `ins` takes the comparison of the key with the node's key as a `Cmp`
+  parameter, its patterns looking one level down, as in `perceus/rbtree`.
+- Koka's `Done` is `Top` (Base has a `Done`); Koka's `Balance(...)` node,
+  which exists to be reused in place, is kept.
+- The count is a fold specialised to counting true values (Koka passes a
+  closure to a generic `fold`).
+
+Expected output: the transcription prints `total: 1000000` at 1000 (10,000
+trees), as the port does compiled and on the interpreter. Because that count
+does not depend on the tree's shape, the transcription's `shape` mode (sum of
+key times depth over one tree of 100,000 keys) was compared with a variant of
+the port: both print 4250143808.
