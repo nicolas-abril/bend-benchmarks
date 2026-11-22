@@ -71,6 +71,7 @@ programs that make the quick set.
 | `pure-msort-strings` | `pure-msort-strings/msort.sml`, mpllib `PureSeq` | 4,129,984 generated words | (not in `exp.json`; reads a file) | 1.8 s | 0.40 s |
 | `flatten` | `flatten/flatten.sml`, mpllib `ArraySequence.flatten`, `Mergesort` | 10,000,000 sequences of 50,000,000 elements in all | (not in `exp.json`; default `-num-elems 10000000`) | 1.1 s | 0.21 s |
 | `bfs-delayed` | `bfs-delayed/main.sml`, `MkBFS.sml`, mpllib `OldDelayedSeq` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`; default `-n 1000000 -d 10`) | 1.17 s | 0.71 s |
+| `pure-quickhull` | `pure-quickhull/main.sml`, `Quickhull.sml`, `Split.sml`, mpllib `PureSeq` | 20,000,000 points in a disc | (not in `exp.json`; default `-N 100000000`) | 1.0 s | 0.18 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1805,6 +1806,36 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`, the claims in order) takes 3.4 s, most of it the sort.
+
+## `pure-quickhull`
+
+`quickhull` over `PureSeq` (`Quickhull.sml`, `Split.sml`): the same algorithm
+on n = 20,000,000 points from `main.sml`'s generator (`PureSeq.tabulate
+randPt`, grain 5000), with these differences from `quickhull`'s
+`MkQuickhull(OldDelayedSeq)`: both reductions (the endpoints and each
+`parHull`'s farthest point) are `SeqBasis.reduce 10000`; the top level
+tabulates the indices and the flags as `PureSeq`s (grain 5000), and `parHull`
+maps its flags with `PureSeq.map` (grain 5000); `Split.parSplit` counts the
+left and right points of each block of 10,000 in parallel (`parfor 1`), scans
+the two count arrays with `PureSeq.scan`, and writes each block's points in
+parallel (`parfor 1`); and `Tree.toPureSeq` flattens the hull (in parallel
+above 4096) and copies it with `PureSeq.fromSeq` (grain 5000). Prints
+`main.sml`'s `input size`, `hull size` and `use -outfile XXX to see result`
+lines, and a `check` line.
+
+Deviations: those of `quickhull` (the 32-bit hash, `F32` coordinates and
+math, the `check` hash of the hull's point indices, `Tree.fromPureSeq` of
+fewer than two points as a `Leaf` or an `Elem`), and:
+- The scans of the block counts are `SeqBasis.scan 5000`'s sequential path:
+  the 2,000 blocks are under its grain.
+- The `generated input in` timing line is not printed.
+- Size: 20,000,000 points, `quickhull`'s harness size (`main.sml` defaults to
+  `-N 100000000`; the harness does not run `pure-quickhull`). The hull is
+  `quickhull`'s: both reductions pick the last of equal extremes whatever the
+  block size.
+
+Reference: C (`reference/c/main.c`, `quickhull`'s with blocks of 10,000,
+sequential, `cc -O2 -ffp-contract=off`) takes 0.54 s.
 
 ## Not ported
 

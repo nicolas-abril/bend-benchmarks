@@ -1,0 +1,4 @@
+input size 20000000
+hull size 921
+use -outfile XXX to see result
+check 4254783427
