@@ -1,7 +1,8 @@
 # The six Benchmarks Game programs not already in the repository in another
 # form. Left out of core: binary-trees, mandelbrot and n-body (the same kinds
 # of work as osprey/binarytrees, bend-runtime/mandelbrot and
-# bend-runtime/nbody).
+# bend-runtime/nbody), and regex-redux (mostly fasta's generator and a
+# string scan, which fasta, k-nucleotide and reverse-complement cover).
 fannkuch-redux/main.bend
 spectral-norm/main.bend
 fasta/main.bend

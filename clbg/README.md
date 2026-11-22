@@ -405,3 +405,49 @@ the port printing its F32 values with `F32.show` prints -0.16907512 and
 -0.16906518, the values `nbody-f32.c` prints as -0.169075117 and
 -0.169065177 (at 1000 steps: -0.16908653 and -0.169086531, compiled and on
 the interpreter).
+
+## regex-redux (not in core)
+
+Follows `regexredux.python3` (Python, by Dominique Wahli, Ahmad Syukri and
+Justin Peel); `reference/` also has `regexredux.ocaml-2.ocaml` (OCaml, on the
+`Str` library). Not in core: most of its time is fasta's generator and
+scans of a string, which the core programs cover.
+
+Read fasta's output; delete the header lines and newlines (`>.*\n|\n`
+replaced by nothing); count the non-overlapping matches of nine patterns of
+DNA variants (`agggtaaa|tttaccct`, `[cgt]gggtaaa|tttaccc[acg]`, ...); then
+apply five substitutions in turn (`tHa[Nt]` to `<4>`, `aND|caN|Ha[DS]|WaS`
+to `<3>`, `a[NSt]|BY` to `<2>`, `<[^>]*>` to `|`, `\|[^|][^|]*\|` to `-`);
+print the counts, the input's length, the cleaned length and the final
+length.
+
+Size: the input is fasta's output at n = 250,000 (2,541,745 bytes; the
+Benchmarks Game reads fasta's output at 5,000,000). Bend, one thread: 1.3 s
+(86 MB); the Python reference: 0.57 s (on four processes), the OCaml
+reference: 0.29 s.
+
+The regex engine, written for this port (the benchmark measures it): a
+pattern is parsed into alternatives of items, each item a literal character
+(or `\x`), `.` (any character but newline), a class `[...]` or `[^...]`, and
+a flag for a following `*`; there are no groups, which none of the patterns
+uses. Matching backtracks the way Python's `re` does: alternatives in order,
+`*` greedy and giving back one character at a time. `findall` tries a match
+at each position and, after one, goes on from its end; `sub` copies the text
+with every match replaced, building the result last character first and
+reversing it once. The matching and parsing functions are `@unsafe` (the
+recursion through a starred item keeps the item while the text shrinks, and
+backtracks).
+
+Other deviations:
+- The input is generated in the program, as text with its headers and
+  newlines, by fasta's generator, selection and ALU repeat (the code of
+  `clbg/fasta`), last character first, then reversed once; the reference
+  reads it from stdin. The removal of headers and newlines is done by the
+  engine, as in the reference.
+- Strings are Bend's cons lists of characters; the lengths are counted by
+  walking them.
+- Sequential: the reference counts the nine variants in a process pool.
+
+Expected output: the Python and OCaml references, reading the C fasta
+reference's output at 250,000, print the same lines. At n = 1000 the port,
+compiled and on the interpreter, prints the archive's `1000_out`.
