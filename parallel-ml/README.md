@@ -72,10 +72,11 @@ programs that make the quick set.
 | `flatten` | `flatten/flatten.sml`, mpllib `ArraySequence.flatten`, `Mergesort` | 10,000,000 sequences of 50,000,000 elements in all | (not in `exp.json`; default `-num-elems 10000000`) | 1.1 s | 0.21 s |
 | `bfs-delayed` | `bfs-delayed/main.sml`, `MkBFS.sml`, mpllib `OldDelayedSeq` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`; default `-n 1000000 -d 10`) | 1.17 s | 0.71 s |
 | `pure-quickhull` | `pure-quickhull/main.sml`, `Quickhull.sml`, `Split.sml`, mpllib `PureSeq` | 20,000,000 points in a disc | (not in `exp.json`; default `-N 100000000`) | 1.0 s | 0.18 s |
-| `pure-nn` | `pure-nn/nn.sml`, mpllib `PureSeq`, `CountingSort` | 2,000,000 points in a square | (not in `exp.json`; default `-N 1000000`) | 0.77 s | 0.20 s |
+| `pure-nn` | `pure-nn/nn.sml`, mpllib `PureSeq`, `CountingSort` | 2,000,000 points in a square | (not in `exp.json`; default `-N 1000000`) | 0.55 s | 0.22 s |
 | `to-gif` | `to-gif/main.sml`, mpllib `GIF`, `SeqBasis` | a generated 2658 x 2372 image | (not in `exp.json`; a PPM file) | 1.5 s | 0.74 s |
-| `dedup-entangled` | `dedup-entangled/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 1.5 s | 0.24 s |
+| `dedup-entangled` | `dedup-entangled/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 0.62 s | 0.28 s |
 | `skyline` | `skyline/Skyline.sml`, `CityGen.sml`, `main.sml` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
+| `dedup-entangled-fixed` | `dedup-entangled-fixed/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 0.64 s | 0.28 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1946,7 +1947,7 @@ Deviations:
 - The output is the count and a hash rather than every key; the `--verbose`
   and `-repeat` options are not ported.
 - Size: a fifth of the default `-N 100000000` (the harness does not run it),
-  so that one thread runs about a second and a half (the table and its
+  so that one thread runs more than half a second (the table and its
   temporary array take 1 GB).
 
 The final table does not depend on the order of the inserts (the point of the
@@ -1990,6 +1991,27 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`; the same city and the
 same divide and conquer with a fused merge, scan and max, which give the same
 skyline since all x are distinct) takes 0.39 s.
+
+## `dedup-entangled-fixed`
+
+`dedup-entangled` without the entanglement: `dedup` maps the keys to options
+up front (`Seq.map SOME keys`, a parallel tabulate of grain 5000, by the parent
+task), and the inserting tasks put those options into the table (`insert`
+takes the option and hashes its key), so every option a task loads from the
+table was allocated by an ancestor, never by a concurrent task. The rest is
+`dedup-entangled`'s: the same 20,000,000 keys, the same table of 4n slots
+cleared with `parfor 10000`, the inserts by `parfor 100` with
+compare-and-swap, `SeqBasis.tabFilter 10000` for the keys, and the same output
+(`distinct` and `check`, the same numbers).
+
+In Bend the two programs differ only by that extra parallel map: Bend has no
+per-task heaps and so no entanglement to avoid; an option is a slot value (key
++ 1), made by the map into a new array that the inserts read.
+
+Deviations: those of `dedup-entangled`.
+
+Reference: C (`reference/c/main.c`, `dedup-entangled`'s with the options made
+first, sequential, `cc -O2`) takes 0.28 s.
 
 ## Not ported
 
