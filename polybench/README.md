@@ -40,6 +40,7 @@ four kernels of the quick set.
 | `heat-3d` | `stencils/heat-3d` | N = 120, TSTEPS = 500 (LARGE) | 10x20 / 20x40 / 40x100 / 120x500 / 200x1000 | 1.61 s | 0.42 s |
 | `nussinov` | `medley/nussinov` | N = 2500 (LARGE) | 60 / 180 / 500 / 2500 / 5500 | 1.07 s | 1.07 s |
 | `deriche` | `medley/deriche` | W, H = 7680, 4320 (EXTRALARGE) | 64x64 / 192x128 / 720x480 / 4096x2160 / 7680x4320 | 0.50 s | 0.6 s |
+| `adi` | `stencils/adi` | N = 1000, TSTEPS = 100 | 20x20 / 60x40 / 200x100 / 1000x500 / 2000x1000 | 1.11 s | 1.41 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -501,3 +502,20 @@ Deviations:
   to float, where the reference calls `expf` and `powf`; the coefficients come out
   the same (the outputs match).
 - The two sizes are multiplied by the number of command-line words.
+
+## `adi`
+
+Alternating direction implicit solver for the 2-D heat equation: each step solves
+a tridiagonal system down every column of u into v (forward elimination into p
+and q, then back substitution), then along every row of v into u, with `adi.c`'s
+coefficients (from DX = DY = 1/N, DT = 1/TSTEPS) and operation order. The grid
+is `init_array`'s, `u[i][j] = (i + N - j) / N`. Size N = 1000, TSTEPS = 100:
+LARGE's N with a fifth of its steps (LARGE takes about 5.5 s in Bend).
+
+Deviations:
+- The elimination's previous `p` and `q` and the substitution's previous value
+  ride in locals as well as being written to p, q and the grid; its denominator
+  `a * p[j-1] + b`, which the C computes twice, is computed once; the same value.
+- One sweep function serves both directions: the column sweep reads u and writes
+  v, the row sweep reads v and writes u, each with its own coefficients.
+- Both sizes are multiplied by the number of command-line words.
