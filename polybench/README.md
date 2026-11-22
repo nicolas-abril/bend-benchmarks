@@ -19,6 +19,7 @@ four kernels of the quick set.
 | `gemm` | `linear-algebra/blas/gemm` | NI, NJ, NK = 1000, 1100, 1200 (LARGE) | 20x25x30 / 60x70x80 / 200x220x240 / 1000x1100x1200 / 2000x2300x2600 | 0.46 s | 0.11 s |
 | `gemver` | `linear-algebra/blas/gemver` | N = 11000 | 40 / 120 / 400 / 2000 / 4000 | 0.51 s | 0.81 s |
 | `gesummv` | `linear-algebra/blas/gesummv` | N = 8000 | 30 / 90 / 250 / 1300 / 2800 | 0.14 s | 0.19 s |
+| `symm` | `linear-algebra/blas/symm` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.42 s | 0.44 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -192,3 +193,18 @@ Deviations:
 - `tmp[i]` and `y[i]` accumulate in locals, in the same order; `tmp` is not kept
   as an array (only `y` is dumped).
 - The size is multiplied by the number of command-line words.
+
+## `symm`
+
+Symmetric matrix multiply, `C = alpha A B + beta C` with A symmetric and only its
+lower triangle read (alpha = 1.5, beta = 1.2): for each i and j, the `k < i` loop
+adds `alpha * B[i][j] * A[i][k]` to `C[k][j]` and accumulates
+`B[k][j] * A[i][k]` in `temp2`, then
+`C[i][j] = beta * C[i][j] + alpha * B[i][j] * A[i][i] + alpha * temp2`. The data
+is `init_array`'s (the upper triangle of A is -999, never read). Size M = 1000,
+N = 1200: PolyBench's LARGE, its default.
+
+Deviations:
+- `alpha * B[i][j]` is computed once per (i, j) rather than once per k; the same
+  value, since the k loop writes only rows above i.
+- The two sizes are multiplied by the number of command-line words.
