@@ -33,6 +33,7 @@ four kernels of the quick set.
 | `ludcmp` | `linear-algebra/solvers/ludcmp` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.82 s | 0.60 s |
 | `durbin` | `linear-algebra/solvers/durbin` | N = 40000 | 40 / 120 / 400 / 2000 / 4000 | 0.99 s | 0.61 s |
 | `trisolv` | `linear-algebra/solvers/trisolv` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.05 s | 0.04 s |
+| `gramschmidt` | `linear-algebra/solvers/gramschmidt` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.77 s | 0.91 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -389,3 +390,17 @@ Deviations:
 - `init_array` leaves L's upper triangle and x's -999 to be overwritten or unread;
   the port's arrays hold 0 there.
 - The size is multiplied by the number of command-line words.
+
+## `gramschmidt`
+
+QR decomposition by modified Gram-Schmidt: for each column k, `R[k][k]` is the
+norm of A's column k, Q's column k is A's divided by it, and for every later
+column j, `R[k][j] = Q[:,k] . A[:,j]` and `A[:,j] -= Q[:,k] R[k][j]`. The data is
+`init_array`'s. PolyBench dumps R, then Q. Size M = 1000, N = 1200: PolyBench's
+LARGE, its default.
+
+Deviations:
+- The norms and `R[k][j]` accumulate in locals from 0, in the same order, and are
+  written once; R and Q start from the zeros of new arrays where the C writes
+  them.
+- The two sizes are multiplied by the number of command-line words.
