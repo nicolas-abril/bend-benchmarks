@@ -59,6 +59,7 @@ programs that make the quick set.
 | `ocaml-game-of-life` | `ocaml-game-of-life/main.sml` | 100 steps on a 1024 x 1024 board | `-n_times 100 -board_size 1024` | 2.1 s | 0.5 s |
 | `ocaml-game-of-life-pure` | `ocaml-game-of-life-pure/main.sml`, mpllib `PureSeq` | 100 steps on a 1024 x 1024 board | (not in `exp.json`; default `-n_times 2 -board_size 1024`) | 1.9 s | 0.4 s |
 | `shuf` | `shuf/main.sml`, mpllib `Shuffle`, `CountingSort` | the lines of 64,000,000 generated characters | (not in `exp.json`; reads a file) | 0.63 s | 0.33 s |
+| `lu` | `lu/main.sml`, `Lu_kji.sml`, `DenseMatColMajor.sml`, `Mult.sml` | 1024 x 1024 | (not in `exp.json`; default `-n 10000`) | 1.3 s | 0.39 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1360,3 +1361,44 @@ Deviations:
   which sorts the same.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.87 s.
+
+## `lu`
+
+The in-place LU decomposition, without pivoting, of an n x n column-major
+matrix (`DenseMatColMajor`), n = 1024, element (row, col) being
+`(hash(n * col + row) mod 1000000) / 1000000.0`, with `Lu_kji` (`main.sml`'s
+default `-impl kji`). The input is made by `DenseMatColMajor.make` (a parallel
+loop over the columns, each a parallel loop over the rows) and copied the same
+way (`M.copy`). Then, for k = 0 .. n - 1 in order, a parallel loop divides
+column k below the diagonal by the pivot, and a parallel loop over the columns
+j > k subtracts `M[i, k] * M[k, j]` from rows k + 1 .. n - 1 (the Schur
+complement). As `main.sml` does after the timed run, L (ones on the diagonal)
+and U are made from the result, multiplied back with `Mult.mult` (a parallel
+`make` whose cell (row, col) is `reducem + 0.0` over k of `L[row, k] * U[k, col]`),
+and the largest `input - L U` is found with nested `reducem Real.max`. Prints
+`max delta` and that number.
+
+Deviations:
+- `F32` for `real`.
+- MaPLe's `ForkJoin.parform` and `ForkJoin.reducem` take no grain: MPL's
+  automatic parallelism management decides where to fork. Bend has no such
+  management, so the port gives each loop a fixed grain: a parallel loop over
+  columns halves down to ranges of `max(1, 2048 / w)` columns, w being a
+  column's work (n cells for `make` and `copy`, n - k - 1 for a Schur step, n
+  products per cell, so one column, for `Mult`), and the pivot-column scaling
+  halves down to 2048 rows. Loops inside a column (at most 2048 elements at
+  the sizes run here) are a single leaf, so they run sequentially, and a
+  cell's `reducem + 0.0` over k is a left fold from 0.0 (the order the C check
+  follows).
+- The `max delta` reduce folds blocks of columns and combines them up a fork
+  tree; `max` is exact, so any order gives MaPLe's tree's result.
+- The whole program is timed: the check (L U, n^3 products) does three times
+  the decomposition's n^3 / 3 updates, while MaPLe's `Benchmark.run` times
+  only `copy` and `lu`.
+- `Util.hash32` for `hash` (above).
+
+Size: n = 1024 (`main.sml` defaults to `-n 10000`, 10^12 / 3 updates; not in
+`exp.json`), so that one thread runs about a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`, the
+same steps in the same order) takes 1.15 s.
