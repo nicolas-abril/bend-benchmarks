@@ -18,6 +18,7 @@ programs that make the quick set.
 | `nearest-nbrs` | `nearest-nbrs/main.sml`, mpllib `NearestNeighbors` | 2,000,000 points in a square | `uniform-circle-1M` | 0.8 s | 0.3 s |
 | `triangle-count` | `triangle-count/TriangleCount.sml` | `randSymmGraph` of 1,000,000 vertices, degree 10 | `rmat-1M-symm-bin` | 0.9 s | 0.2 s |
 | `seam-carve` | `seam-carve/SC.sml` | 100 seams of a generated 2658 x 593 image | `pano.ppm` (2658 x 593), `-num-seams 100` | 1.1 s | 0.3 s |
+| `fib` | `fib/fib.sml` | n = 42 | (not in `exp.json`; default `-N 39`) | 1.1 s | 0.23 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -291,3 +292,18 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, with `SC.sml`'s
 row-wise DP, which gives the same values) takes 0.85 s.
+
+## `fib`
+
+The 42nd Fibonacci number by `fib.sml`'s doubly recursive `fib`: above the
+grain of 20 the two recursive calls run in parallel (`ForkJoin.par`), at or below
+it `sfib` is sequential. Prints `N`, `result` and the hint line `fib.sml` prints
+when run without `--check`.
+
+Deviations:
+- `n` is a `Nat`, the result a `U32` (fib(42) = 267,914,296 fits).
+- Size: n = 42 rather than `fib.sml`'s default of 39 (the suite's harness does
+  not run `fib`), so that one thread takes about a second; the work grows by
+  about 1.6 per unit of n.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.72 s.

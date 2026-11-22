@@ -1,0 +1,3 @@
+N 42
+result 267914296
+do --check to check correctness
