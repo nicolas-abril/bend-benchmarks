@@ -33,6 +33,7 @@ programs that make the quick set.
 | `primes-blocked` | `primes-blocked/primes-blocked.sml`, mpllib `SeqBasis.filter` | primes up to 200,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.45 s | 0.17 s |
 | `primes-segmented` | `primes-segmented/SegmentedPrimes.sml`, `TreeSeq.sml` | primes up to 300,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.60 s | 0.13 s |
 | `dense-matmul` | `dense-matmul/main.sml`, mpllib `TreeMatrix` | 1024 x 1024 | `-N 1024` | 0.89 s | 0.14 s |
+| `grep` | `grep/MkGrep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | `EE words256-shuffled.txt` | 0.79 s | 0.14 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -733,3 +734,41 @@ Size: the harness's `-N 1024` (also `main.sml`'s default).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same quadtree
 and loops) takes 0.35 s.
+
+## `grep`
+
+The lines of a text of n = 64,000,000 characters that contain the pattern `EE`
+(the harness's pattern), by `MkGrep(OldDelayedSeq).grep`. The text is tabulated
+in parallel (grain 5000). The newline positions are `OldDelayedSeq.filter` of a
+delayed index sequence, that is `SeqBasis.filter 5000`: blocks of 5000 count
+their newlines in parallel (`tabulate 1`), `SeqBasis.scan 5000` places the
+blocks (its blocked path: 12,800 counts), and the blocks write their newlines in
+parallel (`parfor 1`). Line i is `(start, stop)` from the newline before it (or
+0, the newline itself included, as in `MkGrep`) to the newline after it (or n).
+`OldDelayedSeq.mapOption` (`mapOption2`) keeps the lines that contain the
+pattern: blocks of 10,000 lines search their lines and pack the matches in
+parallel (`tabulate 1`), `SeqBasis.scan 10000` sums the block counts, and the
+blocks copy their matches into the result in parallel (`parfor` with grain
+lines / matches). A line is searched for the first position where
+`checkMatch` holds. Prints `n` and `num matching lines`, as `main.sml` does.
+
+Deviations:
+- The text is generated, not read from a file: character i is a newline when
+  `hash32(i) mod 8` is 0, else a capital letter from the same hash, so lines
+  are random capital words of mean length 7, one in a hundred or so containing
+  `EE`. The harness reads `words256-shuffled.txt`, 256 copies of a 600 KB word
+  list, shuffled (154 MB, one capital word per line).
+- `FindFirst.findFirstNondet 1000` searches a line: up to 1000 positions
+  sequentially, then chunks that double in size, searched in parallel with a
+  shared atomic minimum that lets lanes abandon their range. The generated
+  lines are all far shorter than 1000 characters (as the words are), so the
+  search is always its first, sequential chunk; the port searches lines
+  sequentially and has no parallel chunks (a shared atomic has no Bend
+  equivalent). The `grep-long-line` harness input, whose 32M-character line
+  exercises them, is not ported.
+- An added last line, `check`, a hash of the matching ranges
+  (`h = h * 31 + start`, then `h * 31 + stop`).
+- The ranges are two `Array<U32>` (starts and stops) rather than an array of
+  pairs.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.31 s.
