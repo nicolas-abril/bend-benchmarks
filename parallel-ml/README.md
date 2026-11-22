@@ -27,6 +27,7 @@ programs that make the quick set.
 | `primes` | `primes/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | `-N 100000000` | 0.95 s | 0.70 s |
 | `primes-simple-bool` | `primes-simple-bool/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.96 s | 0.70 s |
 | `palindrome` | `palindrome/Pal.sml`, `main.sml` | `abab...` of 1,000,000 characters | `-N 1000000` | 4.0 s | 1.1 s |
+| `wc` | `wc/MkWC.sml`, `main.sml` | 100,000,000 generated characters | (not in `exp.json`; default `-n 100000000`) | 0.44 s | 0.16 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -523,3 +524,24 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same hashes in
 `int64_t`) takes 0.36 s.
+
+## `wc`
+
+Counts the lines, words and characters of a text of n = 100,000,000 characters
+with `MkWC(DelayedSeq).wc`. The text is `main.sml`'s own, the one it makes when
+no `-infile` is given: character i is `hash(i) mod 255`, tabulated in parallel
+(`ArraySequence.tabulate`, grain 5000). Position i maps to the pair (1 if it is a
+newline, 1 if a word starts there: i is 0 or follows a space, tab or newline, and
+is not one), and the pairs are summed in one parallel reduce (`DelayedSeq.reduce`
+of a delayed `tabulate` is `SeqBasis.reduce 5000`: blocks of 5000 folded left
+from (0, 0), combined up a fork tree that splits at the middle block). Prints
+`lines`, `words` and `chars`, as `main.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), so the text is not MaPLe's;
+  characters are `U32` codes.
+- `main.sml`'s `correct?` line (`checker for wc not implemented yet`) is not
+  printed.
+- Size: `main.sml`'s default (the harness runs `wc-opt`, below, on a file).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.26 s.
