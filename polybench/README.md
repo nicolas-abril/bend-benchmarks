@@ -32,6 +32,7 @@ four kernels of the quick set.
 | `cholesky` | `linear-algebra/solvers/cholesky` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.72 s | 0.48 s |
 | `ludcmp` | `linear-algebra/solvers/ludcmp` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.82 s | 0.60 s |
 | `durbin` | `linear-algebra/solvers/durbin` | N = 40000 | 40 / 120 / 400 / 2000 / 4000 | 0.99 s | 0.61 s |
+| `trisolv` | `linear-algebra/solvers/trisolv` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.05 s | 0.04 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -372,4 +373,19 @@ EXTRALARGE runs in 0.01 s.
 
 Deviations:
 - `sum` accumulates in a local, as in the C.
+- The size is multiplied by the number of command-line words.
+
+## `trisolv`
+
+Forward substitution with a lower triangular matrix:
+`x[i] = (b[i] - sum over j < i of L[i][j] x[j]) / L[i][i]`, with `b[i] = i` and
+`L[i][j] = (i + N - j + 1) * 2 / N`. Size N = 8000, twice EXTRALARGE (4000): the
+work is O(N^2), half a pass over a 256 MB matrix, and runs in 0.05 s, far under
+the suite's 0.5 s floor; memory sets the size (2N would take 1 GB).
+
+Deviations:
+- `x[i]`'s running value is a local, starting from `b[i]`, which is not kept as an
+  array (its values are the indices).
+- `init_array` leaves L's upper triangle and x's -999 to be overwritten or unread;
+  the port's arrays hold 0 there.
 - The size is multiplied by the number of command-line words.
