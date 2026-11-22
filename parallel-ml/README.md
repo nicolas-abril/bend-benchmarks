@@ -39,6 +39,7 @@ programs that make the quick set.
 | `integrate-opt` | `integrate-opt/main.sml`, `Integrate.sml`, mpllib `SeqBasis.reduce` | 1,000,000,000 intervals | `-n 500000000` | 0.56 s | 0.09 s |
 | `grep-old` | `grep-old/Grep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | (not in `exp.json`) | 0.78 s | 0.15 s |
 | `random` | `random/random.sml` | 200,000,000 words | (not in `exp.json`; default `-N 1000000000`) | 0.52 s | 0.21 s |
+| `linefit` | `linefit/main.sml`, `MkLineFit.sml`, mpllib `OldDelayedSeq` | 250,000,000 points | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.21 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -882,3 +883,30 @@ Deviations:
   slots) does not fit the 6 GB this repository's runs allow.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.48 s.
+
+## `linefit`
+
+The least-squares line through n = 250,000,000 points, point i being (i, i),
+by `MkLineFit(OldDelayedSeq)`, the version `linefit.mlb` builds. The points are
+tabulated in parallel (`ArraySequence.tabulate`, grain 5000). `linefit` takes
+two sums over them, each a delayed `map` reduced by `SeqBasis.reduce 5000`
+with `sumPair` (blocks of 5000 folded left from (0, 0), combined pairwise up a
+fork tree that splits at the middle block): first (sum x, sum y), then, with
+the means `xa` and `ya`, (sum (x - xa)^2, sum (x - xa) y); `b` is the second
+pair's ratio and `a = ya - xa b`. `main.sml` prints nothing but its timings
+(and `correct? ...` with `-check`); the port prints an added line `result a b`
+and then the `-check` line.
+
+Deviations:
+- `F32` for `real`. In `F32` the points above 2^24 are rounded and the sums of
+  squares lose most of their digits, so the fit is far from MaPLe's double one
+  (a = -32, b = 1.0000002 here, against a = 0, b = 1), and the `-check` line
+  reads `correct? no`; the C check computes the same floats.
+- The points are two `F32` arrays (x and y), not one array of pairs (a Bend
+  array of boxed pairs stops at 2^23 elements).
+- The added `result` line, and the `-check` line printed always.
+- Size: two and a half times `main.sml`'s default of 100,000,000 (the harness
+  runs `linefit-opt` at 500,000,000, whose two arrays would take 4 GB here),
+  so that one thread takes half a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
