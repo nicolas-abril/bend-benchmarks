@@ -36,6 +36,7 @@ programs that make the quick set.
 | `grep` | `grep/MkGrep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | `EE words256-shuffled.txt` | 0.79 s | 0.14 s |
 | `raytracer` | `raytracer/main.sml` | the rgbbox scene at 1000 x 1000 pixels | `-n 1000 -m 1000` | 1.0 s | 0.20 s |
 | `integrate` | `integrate/main.sml`, `MkIntegrate.sml`, mpllib `DelayedSeq` | 1,000,000,000 intervals | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.08 s |
+| `integrate-opt` | `integrate-opt/main.sml`, `Integrate.sml`, mpllib `SeqBasis.reduce` | 1,000,000,000 intervals | `-n 500000000` | 0.56 s | 0.09 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -825,5 +826,19 @@ Deviations:
 - Size: ten times `main.sml`'s default of 100,000,000 (the harness runs
   `integrate-opt` at 500,000,000), since the port sums 100,000,000 terms in
   0.06 s.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.56 s.
+
+## `integrate-opt`
+
+`integrate` written directly over `SeqBasis.reduce 5000 op+ 0.0 (0, n)` (no
+`DelayedSeq`), the version the harness runs: the same midpoint sum of
+`sqrt (1 / x)` over [1, 1000] in the same reduction tree, multiplied as
+`delta * sum` rather than `sum * delta` (the same float). Prints only `result`
+and the comparison with the exact answer, as its `main.sml` does.
+
+Deviations: those of `integrate` (`F32`, the closeness test by rounding luck).
+Size: n = 1,000,000,000, twice the harness's `-n 500000000` (`main.sml`
+defaults to 100,000,000), so that one thread takes half a second.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.56 s.
