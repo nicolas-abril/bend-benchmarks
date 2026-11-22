@@ -26,6 +26,7 @@ programs that make the quick set.
 | `bignum-add-opt` | `bignum-add-opt/Add.sml`, `bignum-add/Bignum.sml` | two 100,000,000-digit bignums | `-n 500000000` | 0.77 s | 0.25 s |
 | `primes` | `primes/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | `-N 100000000` | 0.95 s | 0.70 s |
 | `primes-simple-bool` | `primes-simple-bool/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.96 s | 0.70 s |
+| `palindrome` | `palindrome/Pal.sml`, `main.sml` | `abab...` of 1,000,000 characters | `-N 1000000` | 4.0 s | 1.1 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -490,3 +491,35 @@ program).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `_Bool` flags)
 takes 0.45 s.
+
+## `palindrome`
+
+The longest palindrome in the n = 1,000,000 characters `ababab...` (`main.sml`'s
+`gen`), by `Pal.longest`. The string is tabulated in parallel (grain 5000).
+`Pal.check` builds polynomial hashes modulo p = 1045678717 with base 500000000:
+the powers of the base are a parallel `SeqBasis.scan 10000` by multiplication,
+and the prefix hashes of the string and of its reverse two more by addition
+(each scan: blocks of 10,000 summed in parallel, the 100 block sums scanned, the
+blocks written in parallel). `H (i, j) = (P[j] - P[i]) * base^(n-i-1) mod p`, and
+`str[i, j)` may be a palindrome when its forward and backward hashes agree. For
+every centre i, `binarySearch` doubles and then bisects the half-length of the
+longest odd palindrome around i (then, in a second pass, the longest even one),
+each pass a parallel `SeqBasis.reduce 1000` keeping the longest (ties to the
+later centre). The answer is checked by `verify`, a parallel reduce (grain
+10,000) comparing its two halves. Prints the answer `(i, l)` and `main.sml`'s
+`correct? yes`.
+
+Deviations:
+- The hashes are computed in 32-bit words: the values stay below p < 2^30, and a
+  product modulo p goes through Bend's 48-bit `Nat` with the second factor
+  split in 16-bit halves (`(a * b_hi mod p) * 2^16 + a * b_lo`, then mod p),
+  which gives the `Int64` results. `P[j] - P[i]` is taken modulo p before the
+  product (SML's `mod` of a negative value is non-negative, so the result is the
+  same).
+- The answer is printed as `result (i, l)`; `main.sml` prints only its
+  correctness line and timings.
+- `getMax`'s `(i, binarySearch ...)` and `checkOdd`/`checkEven` are one search
+  with a flag for odd or even.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same hashes in
+`int64_t`) takes 0.36 s.
