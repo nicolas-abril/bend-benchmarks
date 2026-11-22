@@ -3,3 +3,4 @@
 # of work as osprey/binarytrees, bend-runtime/mandelbrot and
 # bend-runtime/nbody).
 fannkuch-redux/main.bend
+spectral-norm/main.bend

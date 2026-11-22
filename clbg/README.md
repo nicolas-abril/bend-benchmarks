@@ -67,3 +67,46 @@ Deviations:
 Expected output: the C reference built here with Apple clang (`cc -O3`) and
 run with `11` prints the same two lines; the Haskell reference (`ghc -O2`)
 prints them too, and both print the archive's `7_out` at n = 7.
+
+## spectral-norm
+
+Follows `spectralnorm.gcc-8.gcc` (C, by Sebastien Loisel); `reference/` also
+has `spectralnorm.ocaml-2.ocaml` (OCaml, the same program with arrays) and
+`spectralnorm-f32.c`, the C program with every `double` a `float`, written for
+this repository as the check of the port's arithmetic.
+
+Ten rounds of the power method on At A, where A(i, j) = 1 / ((i+j)(i+j+1)/2 +
+i + 1) cut to N x N: `v = At(A u)`, `u = At(A v)`, each product a double loop
+over i and j with A computed on the fly; then print sqrt(u.v / v.v).
+
+Size: N = 5500, the Benchmarks Game's size. Prints `1.27422`. Bend, one
+thread: 0.86 s; the C reference (`cc -O3`): 0.78 s.
+
+Deviations:
+- F32 instead of double: Bend has no 64-bit float. In F32 the result is
+  1.2742225 (the C program in `float` prints 1.274222493) where the double
+  reference prints 1.274224153: the sums of 5500 terms lose about 1.5e-6.
+  The port prints five decimals, `1.27422`, where the two agree (a sixth
+  would print 1.274222 against 1.274224). The reference prints nine
+  (`%0.9f`). At N = 5500, (i+j)(i+j+1)/2 + i + 1 reaches 6e7, past 2^24,
+  so its conversion to F32 rounds, as the `float` C program's does; in the
+  double reference it is exact.
+- The decimals are printed by `show.fixed`: the value times 10^5, rounded
+  half up, as an integer with a point (Bend's `F32.show` prints the shortest
+  decimal that reads back to the same F32).
+- `u`, `v` and the temporary are `Array<F32>` of 8192 slots (the next power
+  of two). The temporary is allocated once and passed along (the C program
+  allocates it on the stack per call).
+- The inner loop reads `u[j+1]` one step ahead (a read hands back the array
+  beside the element, and the loop's next step takes that pair as its
+  parameter), so each row reads one slot past its end, never used.
+- The two products are one def, `times`, with the matrix element as a
+  template (`~eval_A` or `~eval_At`).
+
+Expected output: the C reference (`cc -O3`, with and without
+`-ffp-contract=off`) and the OCaml reference (`ocamlopt`) print
+`1.274224153` at 5500; rounded to five decimals, `1.27422`. The Bend port's
+unrounded F32, printed with `F32.show`, is `1.2742225`, the `float` C
+program's 1.274222493 to F32 precision (also at N = 100, 1000 and 2000).
+At N = 100 the port prints `1.27422` and the archive's `100_out` is
+`1.274219991`.
