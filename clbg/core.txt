@@ -1,0 +1,5 @@
+# The six Benchmarks Game programs not already in the repository in another
+# form. Left out of core: binary-trees, mandelbrot and n-body (the same kinds
+# of work as osprey/binarytrees, bend-runtime/mandelbrot and
+# bend-runtime/nbody).
+fannkuch-redux/main.bend
