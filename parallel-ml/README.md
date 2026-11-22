@@ -73,6 +73,7 @@ programs that make the quick set.
 | `bfs-delayed` | `bfs-delayed/main.sml`, `MkBFS.sml`, mpllib `OldDelayedSeq` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`; default `-n 1000000 -d 10`) | 1.17 s | 0.71 s |
 | `pure-quickhull` | `pure-quickhull/main.sml`, `Quickhull.sml`, `Split.sml`, mpllib `PureSeq` | 20,000,000 points in a disc | (not in `exp.json`; default `-N 100000000`) | 1.0 s | 0.18 s |
 | `pure-nn` | `pure-nn/nn.sml`, mpllib `PureSeq`, `CountingSort` | 2,000,000 points in a square | (not in `exp.json`; default `-N 1000000`) | 0.77 s | 0.20 s |
+| `to-gif` | `to-gif/main.sml`, mpllib `GIF`, `SeqBasis` | a generated 2658 x 2372 image | (not in `exp.json`; a PPM file) | 1.5 s | 0.74 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1862,6 +1863,44 @@ leaf's indices as a list, `CountingSort`'s sequential scan), and:
 
 Reference: C (`reference/c/main.c`, `nearest-nbrs`' with leaves of 16,
 sequential, `cc -O2 -ffp-contract=off`) takes 0.45 s.
+
+## `to-gif`
+
+`main.sml` encodes an image as a GIF with mpllib's `GIF.write`, here a
+generated 2658 x 2372 image. `Palette.summarize [] 128` picks 128 colours by
+sampling (`sample i = data[hash i mod n]`), sequentially: each round keeps, of
+20 sampled pixels, the one farthest (`Color.sqDistance`) from the colours so
+far, looked up in a table of 8 x 8 x 8 buckets (lists of colours) around it.
+The buckets are compacted into the palette with a parallel scan of their sizes
+(`SeqBasis.scan 100`), and every pixel is remapped in parallel
+(`SeqBasis.tabulate 100`) to the nearest palette colour of the 27 buckets
+around it. `LZW.codeStream` compresses the colour indices sequentially, with
+`CodeTable` (4096 lists of (index, code), cleared when code 4095 is reached);
+`LZW.packCodeStream` finds the clear codes (`SeqBasis.filter 2000`), the code
+widths of each segment between clears in parallel (`parfor 1`), their total
+(`Seq.reduce`, grain 5000), packs the codes' bits sequentially and cuts the
+bytes into 255-byte blocks in parallel (`parfor 10`). Prints the size and a
+hash of the file `writeMany` writes (header, screen descriptor, colour table,
+image descriptor, data, trailer).
+
+Deviations:
+- The image is generated as `seam-carve`'s is (pixel k is the low 24 bits of
+  `hash32(k)`), at `pano.ppm`'s width and four times its height, so that one
+  thread takes more than a second; `main.sml` reads a PPM file named on the
+  command line. A noise image compresses badly, so the LZW table is cleared
+  often.
+- No file is written: the `read image` and `wrote` lines (timings) are
+  replaced by `gif <size> bytes` and `check`, a hash (`h = h * 31 + byte`) of
+  the bytes `GIF.write` writes.
+- `Util.hash32` for `Util.hash`. A colour is one `U32` holding its three
+  bytes, a byte one `U32`.
+- `LZW.codeStream`'s `DynArray` (doubled when full) is one array of 2n + 8
+  slots, more than the stream can take.
+- `Int.maxInt` and -1 (`chooseMax`'s and `remapOne`'s starting distance and
+  index) are `U32` 4294967295; `chooseMax`'s fold starts from the first
+  sample, which always beats the starting `(black, ~1)`.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.32 s.
 
 ## Not ported
 
