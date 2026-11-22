@@ -82,6 +82,7 @@ programs that make the quick set.
 | `reverb` | `reverb/main.sml`, mpllib `Signal`, `NewWaveIO` | 32,215,071 generated samples | `mangore-waltz.wav` (10,738,357 samples) | 1.3 s | 0.4 s |
 | `tape-delay` | `tape-delay/main.sml`, mpllib `Signal`, `NewWaveIO` | 128,860,284 generated samples | (not in `exp.json`; a WAV file) | 0.7 s | 0.38 s |
 | `bfs-det-priority` | `bfs-det-priority/main.sml`, `PriorityBFS.sml` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.93 s | 1.55 s |
+| `range-tree` | `range-tree/RangeTree.sml`, `main.sml`, mpllib `AugMap` | 1,000,000 points, 50,000 queries | `-n 1000000 -q 1000000` | 2.8 s | 0.75 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2174,6 +2175,56 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 `qsort`, every `tryVisit` in order) takes 3.5 s, most of it the sort.
+
+## `range-tree`
+
+A 2D range tree of n = 1,000,000 weighted points (the harness's `-n`) answering
+q = 50,000 rectangle-sum queries, by `RangeTree.sml` over mpllib's `AugMap`
+(PAM, parallel augmented maps). `generate_points n 0` tabulates 3n random
+numbers `hash(i) mod (2^31 - 1)` and point i = `((get i, get (i + n)), get (i +
+2n))`, in parallel (grain 5000). `RangeTree.build` sorts the indices by x
+(mpllib's `Mergesort.sortInPlace`), gathers the points in that order
+(`Seq.map`) and runs `build_sorted`: the outer tree, a weight-balanced
+(`WB 0.28`) PAM keyed by x, is built from the middle out, its halves in
+parallel above 1000 points; every outer node's aug is an inner tree, a PAM keyed
+by y whose aug is the sum of the weights, made by `union` of the children's
+inner trees and the node's singleton (`union` splits the second tree at the
+first's root and does both sides in parallel above 100 nodes; `join` is the
+weight-balanced join with its rotations). The queries are `SeqBasis.tabulate
+100`, in parallel: query i sums the weights in the rectangle of `randPt (4i)`
+and `randPt (4i + 2)` with the outer tree's `aug_project`, which applies the
+inner trees' `aug_range`. `main.sml` prints only timings; the port prints n, q,
+`Util.summarizeArray 10` of the results (which `main.sml` computes and drops)
+and `check`, a hash of all of them (`h = h * 31 + r`).
+
+Deviations:
+- `Util.hash32` for `Util.hash64`, with an unsigned `mod`.
+- The weights and their sums are `U32`, summed mod 2^32 (`int` in MaPLe; the
+  sums overflow 32 bits).
+- `size_heavy s1 s2 = ratio * s1 > s2`, with `ratio = 0.28 / 0.72` in doubles,
+  is the integer test `7 s1 >= 18 s2` (and `s1 > 0`): the double ratio is just
+  above 7/18, and the two agree on every pair of sizes up to 40,000,000
+  (checked in C).
+- The trees are Bend datatypes (`Data`, so that an inner tree is shared by the
+  outer nodes whose aug holds it, as MaPLe's persistent trees are). The sort
+  works on (x, index) pairs, two slots of one array, compared by x as
+  `RangeTree`'s indices are; it moves the same permutation.
+- `aug_project`'s `until_root_in_range` and the final step are one function
+  that walks to the root in range and sums its sides, without returning the
+  node.
+- Size: the harness's n, and a twentieth of its 1,000,000 queries (one query
+  costs about 16 microseconds on one thread here), so that one thread takes
+  about three seconds.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.49 s. It
+sorts the points with mpllib's `Mergesort` step by step (as `collect`'s check
+does: the order of points of equal x matters) and walks each query as
+`aug_project` does over the midpoint tree that `build_sorted` makes (its joins
+of near-equal halves only compose), with the sums of a subtree's weights in a
+y range taken from a merge-sort tree. With about 230 pairs of points of equal
+x, and query bounds drawn from the same hashes as the points, some bounds
+equal a point's x, and `aug_project` leaves out the equal points on the far
+side of the node it stops at; the walk reproduces that.
 
 ## Not ported
 
