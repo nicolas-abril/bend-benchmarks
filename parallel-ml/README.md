@@ -41,6 +41,7 @@ programs that make the quick set.
 | `random` | `random/random.sml` | 200,000,000 words | (not in `exp.json`; default `-N 1000000000`) | 0.52 s | 0.21 s |
 | `linefit` | `linefit/main.sml`, `MkLineFit.sml`, mpllib `OldDelayedSeq` | 250,000,000 points | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.21 s |
 | `linefit-opt` | `linefit-opt/main.sml`, `LineFit.sml`, mpllib `SeqBasis.reduce` | 250,000,000 points | `-n 500000000` | 0.55 s | 0.21 s |
+| `high-frag` | `high-frag/main.sml` | 100 trees of 1,000,000 leaves | (not in `exp.json`; default) | 1.0 s | 0.25 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -926,3 +927,22 @@ Deviations: those of `linefit` (`F32`, two arrays for the points, the added
 (`main.sml` defaults to 100,000,000).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
+
+## `high-frag`
+
+Builds 100 trees of 1,000,000 leaves each, one after the other
+(`List.tabulate`), and keeps them all, as `main.sml` does: tree k covers the
+indices `[k * 1000000, (k + 1) * 1000000)`, a range of one index i is a leaf
+holding `hash(i)`, and a longer one a node of its two halves, built in parallel
+(`grain` 1, so every split forks). Then each tree's largest leaf is found by a
+reduce that is parallel down to depth 10, and the smallest of these is printed.
+Prints `nodes-per-tree`, `num-trees` and `foo`, as `main.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), so the leaves and `foo` are
+  not MaPLe's; leaves are `U32`, and the starting minimum is the largest `U32`
+  rather than `Int.maxInt`.
+- The trees are a Bend datatype (`Leaf`, `Node`), as in `main.sml`.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, a `malloc` per node)
+takes 2.8 s.
