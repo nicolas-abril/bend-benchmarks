@@ -58,6 +58,7 @@ programs that make the quick set.
 | `ocaml-nbody-packed` | `ocaml-nbody-packed/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.3 s | 0.65 s |
 | `ocaml-game-of-life` | `ocaml-game-of-life/main.sml` | 100 steps on a 1024 x 1024 board | `-n_times 100 -board_size 1024` | 2.1 s | 0.5 s |
 | `ocaml-game-of-life-pure` | `ocaml-game-of-life-pure/main.sml`, mpllib `PureSeq` | 100 steps on a 1024 x 1024 board | (not in `exp.json`; default `-n_times 2 -board_size 1024`) | 1.9 s | 0.4 s |
+| `shuf` | `shuf/main.sml`, mpllib `Shuffle`, `CountingSort` | the lines of 64,000,000 generated characters | (not in `exp.json`; reads a file) | 0.63 s | 0.33 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1318,3 +1319,44 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, two boards in
 turn) takes 0.24 s.
+
+## `shuf`
+
+Shuffles the lines of a text of n = 64,000,000 characters, as `main.sml` does
+with mpllib's `Tokenize.tokens` and `Shuffle.shuffle` (seed 15210, its
+default). The text is tabulated in parallel (grain 5000).
+`Tokenize.tokens (fn c => c = #"\n")` finds the line boundaries with
+`SeqBasis.filter 10000` over the positions [0, n] and copies every line out of
+the text (`SeqBasis.tabulate 1024`, in parallel); there are about 7,000,000
+lines. The line indices are tabulated, and `Shuffle.bucket_shuffle` puts index
+i in bucket `hash(seed + i) mod 256` with `CountingSort.sort`: the indices are
+cut into 856 blocks (n div (256 x 32)), which count and counting-sort their
+indices in parallel (`parfor 1`); the 856 x 256 counts are scanned
+(`Seq.scan`), transposed (`SampleSort.transpose`, a parallel divide and
+conquer down to 8000 cells) and scanned again, and `transposeBlocks` (the same
+divide and conquer, down to 500 cells) moves every (block, bucket) run to its
+bucket. Each bucket then gets an in-place Knuth shuffle (index li swapped with
+`hash(seed + li) mod (li - l + 1) + l`), the buckets in parallel (`parfor 1`).
+The result tabulates the lines in the shuffled order (grain 5000). Prints n,
+the number of lines and `check`, a hash of what `shuf -o FILE` writes (every
+line followed by a newline, `h = h * 31 + byte`).
+
+Deviations:
+- The text is generated, not read from a file (`main.sml` takes the file
+  name; the suite runs `shuf` only to make `words256-shuffled.txt` from
+  `words256.txt`): character i is a newline when `hash32(i) mod 8` is 0, else
+  a capital letter from the same hash, as in `grep`.
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), reduced with an unsigned
+  `mod`; `log2_up` is an integer ceiling of log2 rather than `Real` arithmetic
+  (the same value).
+- The output is hashed, not written (`main.sml` writes only with `-o`, and
+  otherwise prints that no output was asked for). The hash is computed
+  sequentially, as the writing loop is.
+- A line is a range of a new array that holds the copied lines at their own
+  positions, not a separate `string`; the copying is the same.
+- Only the paths taken at this size are written: `Shuffle.shuffle`'s plain
+  Knuth shuffle below 1000 lines is not, and `CountingSort`'s sequential
+  path (one block or under 8192 elements) is the blocked path with one block,
+  which sorts the same.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.87 s.
