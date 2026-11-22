@@ -52,6 +52,7 @@ programs that make the quick set.
 | `msort-int32` | `msort-int32/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 2.2 s | 0.36 s |
 | `ocaml-nbody` | `ocaml-nbody/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.0 s | 0.4 s |
 | `samplesort` | `samplesort/main.sml`, mpllib `SampleSort` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.6 s | 0.20 s |
+| `sparse-mxv` | `sparse-mxv/main.sml`, `MkMXV.sml`, mpllib `DelayedSeq` | 2,000,000 rows of 100 | (not in `exp.json`; default `-n 100000000`) | 0.54 s | 0.22 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1188,3 +1189,28 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same input sorted
 by `qsort`) takes 1.4 s.
+
+## `sparse-mxv`
+
+A sparse matrix of n / 100 = 2,000,000 rows of 100 entries times a vector of
+ones, by `MkMXV(DelayedSeq)`, as `main.sml` builds it. Entry j of row i is
+`(hash (100 i + j) mod rows, 1.0)`; the vector and the rows are tabulated in
+parallel (`ArraySequence.tabulate`, grain 5000; each row of 100 sequentially).
+`sparseMxV` maps `rowSum` over the rows and forces the result:
+`DelayedSeq.toArraySeq` writes it in parallel over blocks of 5000 rows
+(`parfor 1`), and `rowSum` folds the row's `vec[col] * value` from 0.0 (its
+reduce of 100 elements is under the grain of 5000). `main.sml` prints only
+timings; the port runs its `-check`, a parallel reduce (`DelayedSeq`, grain
+5000) of whether every row sums to 100, and prints `correct? yes`.
+
+Deviations:
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), with an unsigned `mod`;
+  `F32` for `real` (every sum is exact: 100 ones).
+- The matrix, a sequence of rows of (column, value) pairs in MaPLe, is two
+  flat arrays (columns and values), row i at [100 i, 100 i + 100).
+- Runs as with `-check`, since the result is otherwise not printed; with a
+  vector of ones the check does not depend on the columns.
+- Size: n = 200,000,000, the harness's size for `sparse-mxv-opt`
+  (`main.sml` defaults to 100,000,000, at which the port takes 0.26 s).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.35 s.
