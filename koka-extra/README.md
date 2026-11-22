@@ -173,3 +173,40 @@ of the order of the elements, the sum over the first round's 3n rotations of
 x (i + 1), x the i-th element taken off the front, is 2003001000 at n = 1000
 in both the transcription and a variant of the port (compiled and on the
 interpreter).
+
+## tmap
+
+`test/fip/src/tmap/tmap-fip.kk`, the FP^2 paper's fully-in-place tree map, a
+zipper traversal (the plain recursive map is `tmap-std`); `reference/` also has
+the paper's C versions, `tmap-fip.c` (the same traversal with pointer
+reversal) and `tmap-std.c`.
+
+Build the balanced binary tree of 1..n; then 100,000,000 / n times map +1 over
+it and sum the result. The map is two functions calling each other over an
+explicit zipper (`Hole`, `BinR(k, x, r)` for a node whose right subtree is
+still to map, `BinL(l, x, k)` for one whose left subtree is mapped):
+`tmap-acc` walks down the left spine pushing `BinR`; `tmap-app` pops, and on a
+`BinR` maps the node's value and walks down its right subtree, on a `BinL`
+rebuilds the node. The input tree is shared by every round, so each round
+allocates a new tree (and frees it in the sum); with an unshared tree Koka
+would reuse its nodes in place.
+
+Size: n = 100,000, 1000 rounds, the paper's size. Prints `total: 808067456`.
+Bend, one thread: 1.4 s (10 MB); `tmap-fip.c` (`cc -O3`): 1.8 s,
+`tmap-std.c`: 1.7 s.
+
+Deviations:
+- `tmap_acc` and `tmap_app` call each other, as in Koka: both are `@unsafe`
+  (Bend does not check mutual recursion; Koka proves these terminate).
+- The function mapped is `U32.inc`, written in `tmap_app`: Koka passes it as
+  a closure `f` (borrowed, `^f`), and a Bend template, the way to pass a
+  function applied many times, cannot be called from a def above it, which
+  mutual recursion needs.
+- `tree32` recurses on computed bounds; it counts down a depth of 32 (the
+  bounds halve at each level) and takes `lo > hi` as a parameter.
+- Elements and sums are int32 bit patterns in `U32`s (the per-round sum
+  wraps), printed as a signed int32.
+
+Expected output: `tmap-fip.c` and `tmap-std.c` (`cc -O3`) print
+`total: 808067456` at 100,000 and `total: -1389607552` at 1000, as the port
+does (the interpreter too, at 1000).
