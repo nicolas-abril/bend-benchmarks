@@ -6,8 +6,20 @@ stamped May 10, 2016; sha256 `426519ee8443a5f2175de6a3e9328cda8917a5e33053d0e8f5
 PolyBench is under the Ohio State University licence (`LICENSES/polybench-OSU`, a
 BSD-style licence that allows redistribution with its notice), so each kernel's
 `.c` and `.h` are copied into `<name>/reference/`, and PolyBench's `utilities/`
-into `reference/utilities/`, unchanged apart from a header. `core.txt` lists the
-four kernels of the quick set.
+into `reference/utilities/`, unchanged apart from a header. All 30 kernels of the
+release are ported; none was skipped (`medley/nussinov/Nussinov.orig.c`, an older
+version of `nussinov.c` that the release ships beside it, is not a kernel of the
+suite and is not ported). `core.txt` lists the four kernels of the quick set: a
+dense factorisation (`lu`), an integer dynamic program (`floyd-warshall`), an
+in-place stencil (`seidel-2d`) and a statistics kernel with square roots
+(`correlation`).
+
+The ports are sequential, as PolyBench is: no parallel `let`, so a run at the
+default thread count takes the same time as at one thread and prints the same.
+Several kernels are O(N^2) over one or two N x N matrices (`gesummv`, `atax`,
+`bicg`, `mvt`, `trisolv`): they run in well under 0.5 s at any size whose
+matrices fit in 256 MB (Bend arrays are powers of two), and the size is set by
+memory instead.
 
 | port | PolyBench kernel | size (no arguments) | PolyBench datasets (MINI / SMALL / MEDIUM / LARGE / EXTRALARGE) | Bend, 1 thread | PolyBench C, float |
 |---|---|---|---|---:|---:|
@@ -39,7 +51,7 @@ four kernels of the quick set.
 | `fdtd-2d` | `stencils/fdtd-2d` | NX, NY, TMAX = 1000, 1200, 500 (LARGE) | 20x30x20 / 60x80x40 / 200x240x100 / 1000x1200x500 / 2000x2600x1000 | 0.90 s | 0.35 s |
 | `heat-3d` | `stencils/heat-3d` | N = 120, TSTEPS = 500 (LARGE) | 10x20 / 20x40 / 40x100 / 120x500 / 200x1000 | 1.61 s | 0.42 s |
 | `nussinov` | `medley/nussinov` | N = 2500 (LARGE) | 60 / 180 / 500 / 2500 / 5500 | 1.07 s | 1.07 s |
-| `deriche` | `medley/deriche` | W, H = 7680, 4320 (EXTRALARGE) | 64x64 / 192x128 / 720x480 / 4096x2160 / 7680x4320 | 0.50 s | 0.6 s |
+| `deriche` | `medley/deriche` | W, H = 7680, 4320 (EXTRALARGE) | 64x64 / 192x128 / 720x480 / 4096x2160 / 7680x4320 | 0.62 s | 0.82 s |
 | `adi` | `stencils/adi` | N = 1000, TSTEPS = 100 | 20x20 / 60x40 / 200x100 / 1000x500 / 2000x1000 | 1.11 s | 1.41 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
@@ -77,7 +89,8 @@ bit for bit PolyBench's.
 
 ## Deviations shared by every port
 
-- Values are `F32`: Bend has no 64-bit float. PolyBench's default is `double`; the
+- Values are `F32` (except in `floyd-warshall` and `nussinov`, which are integer
+  kernels; their values are `U32`): Bend has no 64-bit float. PolyBench's default is `double`; the
   references are built with its own `DATA_TYPE_IS_FLOAT` option, which also makes
   `sqrt`, `exp` and `pow` the float functions. `-ffp-contract=off` keeps clang from
   fusing a multiply and an add into one rounding, which PolyBench's C does not ask
