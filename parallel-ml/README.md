@@ -2378,7 +2378,7 @@ check: `decrement_priority_seq`, the update of dense subsets, answers `SOME d`
 whenever `pr[d]` was 1, also when it did not decrement it (the neighbour's
 priority being higher), so a vertex whose last lower neighbour is still open
 becomes a root. With this graph both rounds are dense (the first roots are
-379,128 vertices, the threshold 181,818), the finished count passes n after
+379,128 vertices, the threshold 199,999), the finished count passes n after
 the second round (vertices removed and made roots are counted twice), and
 875,298 vertices are in the set. The port keeps the reference's behaviour.
 (With a threshold that keeps every subset sparse, the port and the C check
