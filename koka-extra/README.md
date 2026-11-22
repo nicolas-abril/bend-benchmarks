@@ -135,3 +135,41 @@ Expected output: `splay-check.py` prints 95312 at 1,000,000 (and the number of
 distinct draws in 1..n, counted with a Python set, is 95312 too). At n = 1000
 (draws below 10,000) the port, compiled and on the interpreter, prints 100,
 as `splay-check.py 1000` does.
+
+## finger-tree
+
+`test/fip/src/ftree/ftree-std.kk`, the FP^2 paper's "std" finger tree
+(Claessen's "Finger Trees Explained Anew, and Slightly Simplified"; the `fip`
+variant is `finger-tree-fip`); `reference/` also has `ftree-check.py`, a
+Python transcription written for this repository to check the output.
+
+A sequence is `Empty`, `Unit(x)`, or `More(front, middle, back)` with one to
+three elements at each end and a sequence of pairs and triples in the middle
+(a nested datatype: `seq<a>` holds a `seq<tuple<a>>`). 10,000,000 / n times:
+snoc n, n-1, ..., 1 onto an empty sequence, then 3n times uncons the front
+element and snoc it at the back (`more0` rebuilds the front from the middle
+when it runs out), then take the head. Print the sum of the heads.
+
+Size: n = 100,000, 100 rounds, the paper's size. Prints `total: 10000000`
+(each round's 3n rotations bring the sequence back to n, ..., 1). Bend, one
+thread: 0.45 s (3 MB); the Python transcription: 13 s.
+
+Deviations:
+- The types are Bend's nested datatypes with polymorphic recursion, as in
+  Koka: `Seq<A>` holds a `Seq<Tuple<A>>`, and `snoc` and `more0` call
+  themselves at `Tuple<A>`. Koka's `Unit` and `Empty` constructors are
+  `Single` and `Nought` (Base has `Unit` and Bend has `Empty`).
+- Koka's `head` and `uncons` raise on an empty sequence; here they take a
+  default (0) and return it, which never happens in the benchmark.
+- `iterate`'s `val (x, s') = uncons(s)` is a helper (`rotate.fin`) that
+  takes `uncons`'s pair as a parameter and snocs.
+- `cons`, `append`, `glue`, `to-list` and `to-tuples` are not ported: the
+  benchmark does not call them.
+- The elements are `U32` (Koka: `int32`); the total is a `U32` (never past
+  2^31 here).
+
+Expected output: `ftree-check.py 100000` prints `total: 10000000`. As a check
+of the order of the elements, the sum over the first round's 3n rotations of
+x (i + 1), x the i-th element taken off the front, is 2003001000 at n = 1000
+in both the transcription and a variant of the port (compiled and on the
+interpreter).
