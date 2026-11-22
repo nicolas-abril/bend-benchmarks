@@ -1,0 +1,8 @@
+graph random(4000000,10)
+num-verts 4000000
+num-edges 39999948
+source 0
+check false
+visited 4000000
+max dist 9
+checksum 1112458518

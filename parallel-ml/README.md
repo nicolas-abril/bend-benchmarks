@@ -70,6 +70,7 @@ programs that make the quick set.
 | `collect` | `collect/main.sml`, `CollectSort.sml`, mpllib `Mergesort` | 10,000,000 pairs, 1000 keys | (not in `exp.json`; default `-n 10000000 -k 1000`) | 1.25 s | 0.21 s |
 | `pure-msort-strings` | `pure-msort-strings/msort.sml`, mpllib `PureSeq` | 4,129,984 generated words | (not in `exp.json`; reads a file) | 1.8 s | 0.40 s |
 | `flatten` | `flatten/flatten.sml`, mpllib `ArraySequence.flatten`, `Mergesort` | 10,000,000 sequences of 50,000,000 elements in all | (not in `exp.json`; default `-num-elems 10000000`) | 1.1 s | 0.21 s |
+| `bfs-delayed` | `bfs-delayed/main.sml`, `MkBFS.sml`, mpllib `OldDelayedSeq` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`; default `-n 1000000 -d 10`) | 1.17 s | 0.71 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1760,6 +1761,50 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`; the offsets sorted by
 `qsort`, which gives the same input) takes 0.95 s.
+
+## `bfs-delayed`
+
+A breadth-first search from vertex 0 with `MkBFS(OldDelayedSeq)`: the parents
+start at -1 (the source's at itself), and each round takes `allNeighbors =
+flatten (map outEdges frontier)` and `nextFrontier = mapOption visit
+allNeighbors`, until the frontier is empty. `flatten`'s offsets are a
+`SeqBasis.scan 5000` of the frontier's degrees, and its result is a nested
+sequence of blocks of 10,000 edges. `mapOption` is `mapOption2`: the blocks, in
+parallel (`tabulate 1`), find the frontier vertex of their first edge
+(`indexSearch`, a binary search in the offsets), walk their edges in order
+(`makeBlockStreams`, skipping empty lists), `visit` each edge (u, v) (v's parent
+read and, when it is -1, a compare-and-swap of it from -1 to u) and pack the
+visited vertices from the block's start; `SeqBasis.scan 10000` sums the block
+counts, and the blocks copy their vertices into the next frontier in parallel
+(`parfor`, grain edges / visited). Prints `main.sml`'s lines (`graph`,
+`num-verts`, `num-edges`, `source`, `check false`, `visited`, `max dist`) and
+an added `checksum`.
+
+The graph is `main.sml`'s own input, `randSymmGraph n d` (as in `bfs`), at
+n = 4,000,000 and d = 10: 39,999,948 directed edges, 10 rounds.
+
+Deviations:
+- Size: n = 4,000,000 for the time on one thread; `main.sml`'s default is
+  `-n 1000000 -d 10` (the harness does not run this benchmark).
+- The graph is built in the program, in parallel, as in `bfs`; `main.sml`
+  generates it too, and times only the search.
+- `flatten`'s array of children (one delayed sequence per frontier vertex,
+  tabulated in parallel) is not built: a child is its frontier vertex's
+  neighbour list, read from the frontier and the graph where the walk needs it.
+  The parents are set to -1 by allocating them so, not by a `parfor 10000`.
+- Which edge wins the race for a vertex's parent depends on the schedule, so
+  the parents and the frontier's order differ between runs and thread counts;
+  the hop counts do not, so the printed lines are deterministic. The added last
+  line, `checksum`, is the sum over all vertices v of `hash(v) * (hops(v) + 1)`
+  (0 for an unvisited vertex), taken in the `max dist` reduce (named so as not
+  to clash with `main.sml`'s `check false` line). `max dist` is computed as in
+  `bfs`.
+- As in `bfs`, the search does not speed up with threads here (about 0.3 s on
+  one thread, 0.45 s on ten, the build taking the rest of the times below).
+- The `loaded graph in` timing line is not printed.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`, the claims in order) takes 3.4 s, most of it the sort.
 
 ## Not ported
 
