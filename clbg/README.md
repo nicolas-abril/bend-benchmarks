@@ -156,3 +156,49 @@ Expected output: the C reference (`cc -O3`) and the OCaml reference
 (`ocamlopt`) print the archive's `1000_out` at n = 1000; at 25,000,000 both
 piped through `clbg/digest.c` print the two lines above. At n = 1000 the port
 prints `bytes 10245`, `fnv1a 1656148202`, the digest of `1000_out`.
+
+## k-nucleotide
+
+Follows `knucleotide.ocaml` (OCaml, by Troestler Christophe, modified by
+Mauricio Fernandez and glacialthinker); `reference/` also has
+`knucleotide.gcc` (C, with klib's `khash.h` and OpenMP; not built here).
+
+Takes the sequence `THREE` of fasta's output, upper-cased, and for k = 1 and 2
+counts every k-letter substring in a hash table keyed by strings and prints
+each with its percentage of the total, sorted by count descending, then key
+ascending (`%.3f`); then for each of GGT, GGTA, GGTATT, GGTATTTTAATT and
+GGTATTTTAATTTATAGT counts every substring of its length and prints its
+count.
+
+Size: the input is fasta's at n = 250,000, a sequence of 1,250,000 letters
+(the Benchmarks Game reads fasta's output at n = 25,000,000). Bend, one thread:
+1.4 s; the OCaml reference (`ocamlopt`, reading the input from a file): 0.14 s.
+
+Deviations:
+- The input is generated in the program, not read from stdin: the 3n draws
+  of fasta's `TWO` advance the generator (no letters are picked), then the
+  5n letters of `THREE` are drawn with fasta's generator and selection, the
+  code of `clbg/fasta` (see its deviations). The reference reads the lines of
+  fasta's output from stdin, skips to `>THREE`, and joins the lines.
+- The sequence is an `Array<U32>` of letter codes, upper-cased as they are
+  stored (the reference's `String.uppercase_ascii`); a key is a `String` of k
+  letters read from it (the reference blits k bytes into a buffer).
+- The hash table is an `Array<Chain>` of 2^18 buckets (OCaml's `Hashtbl`
+  starts with 0x40000 and grows; this one does not grow), each a chain of
+  (key, count) cells; the hash is the reference's `h * 5 + code` (in U32;
+  the bucket is its low 18 bits, as in OCaml before it grows). A count is
+  incremented by taking the bucket's chain out of the array (`Array.swap`),
+  rebuilding it with the count one higher (a new key goes at the end of the
+  chain, OCaml's `Hashtbl.add` puts it at the front), and putting it back.
+  The reference increments a `ref` in place. A new table is made for each k
+  (the reference clears one table).
+- The percentages are computed in integers: `(200000 * n + t) / (2 t)`, the
+  exact 100 n / t rounded half up to three decimals. The reference prints
+  the double `100 n / t` with `%.3f`. They agree here (and at the archive's
+  n = 1000 and at n = 1,000,000).
+- The sort is Base's `List.sort`, a merge sort, as OCaml's `List.sort` is.
+- The output is written with one `IO.write` at the end.
+
+Expected output: the OCaml reference (`ocamlopt`) reading the C fasta
+reference's output at 250,000 prints the same lines (also at 1,000,000). At
+n = 1000 the port prints the archive's `1000_out`.
