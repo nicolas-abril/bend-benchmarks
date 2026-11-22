@@ -420,3 +420,30 @@ the C transcription in `qsort/reference/` prints. That the sort is a sort: a
 variant of the port printing the sum of x times (i + 1) over the sorted list
 (i from 0) prints 2251650523 at 100,000 and 1373813705 at 1000 (on the
 interpreter too), as Python's `sorted` on the same int32s does.
+
+## msort-fip (not in core)
+
+`test/fip/src/msort/msort-fip.kk`, the FP^2 paper's fully-in-place merge sort:
+`msort`'s algorithm with the runs in a type of at least two elements
+(`SCons`/`STuple`) and lone elements apart (`Singleton`), so that each step
+can reuse the cell it consumes. No version in another language.
+
+Size: n = 100,000, 100 sorts, the paper's size. Prints `total: -1490400`.
+Bend, one thread: 2.2 s (8 MB).
+
+Deviations:
+- Koka's `unit2`/`pad` arguments (`Unit2(Pad, Pad)`), which exist to give
+  the reuse analysis cells of the right size, and its `Pair` are left out
+  (`merge-right` and `merge-left` take three elements).
+- Every pattern guard or `if` that chooses a recursive call is a helper
+  taking the test as its first parameter (`desc.at`, `asc.at`, `mlr.at`,
+  `mll.at`, `merge.cc` / `.ct` / `.tc` / `.tt`); the recursion through them
+  is mutual, so they and the functions they call back are `@unsafe`
+  (Koka checks `descending`, `ascending` and the `merge-last` functions as
+  total and marks `sequences`, `merge` and `merge-all` `div`).
+- `merge-all` has a case for `End` (an empty input), on which Koka's would
+  not stop; the input is never empty here.
+
+Expected output: as `msort` (the `qsort` total; the sorted-list checksum of
+a variant of the port is 2251650523 at 100,000 and 1373813705 at 1000, on
+the interpreter too, as Python's `sorted` gives).
