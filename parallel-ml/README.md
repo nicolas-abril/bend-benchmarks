@@ -22,6 +22,7 @@ programs that make the quick set.
 | `parens` | `parens/main.sml`, `MkParens.sml` | 100,000,000 parens | (not in `exp.json`; default `-n 100000000`) | 0.51 s | 0.09 s |
 | `nqueens` | `nqueens/nqueens.sml`, mpllib `FuncSequence` | 13 x 13 board | `-N 13` | 1.5 s | 0.25 s |
 | `nqueens-simple` | `nqueens-simple/main.sml` | 13 x 13 board | (not in `exp.json`; default `-N 13`) | 1.5 s | 0.24 s |
+| `bignum-add` | `bignum-add/main.sml`, `MkAdd.sml`, `Bignum.sml` | two 100,000,000-digit bignums | (not in `exp.json`; default `-n 100000000`) | 0.97 s | 0.29 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -374,3 +375,32 @@ Deviations:
 Size: `main.sml`'s default, `-N 13` (the harness does not run this program).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.48 s.
+
+## `bignum-add`
+
+Adds two bignums of n = 100,000,000 radix-128 digits with `MkAdd(DelayedSeq).add`.
+The inputs are `Bignum.generate n seed`, tabulated in parallel (grain 5000): digit
+i is `hash32_2(seed + i) mod 128`, the top one `1 + hash32_2(seed + i) mod 127`, with
+seeds 15210 and 15210 + n. The digit sums `s(i) = x(i) + y(i)` (0 at i = n) are a
+delayed sequence of n + 1; the carries are its exclusive scan by
+`propagate (a, b) = if b = 127 then a else b`, the way `DelayedSeq.scan` does it
+in blocks of 5000: the blocks fold their sums in parallel (`tabulate 1`),
+`SeqBasis.scan 5000` scans the 20,001 block sums (its blocked path: five blocks
+folded in parallel, their totals scanned, and the five written in parallel), and
+the forced `zipWith` runs the blocks in parallel (`parfor 1`), each prefixing
+from its block's carry and writing digit i as `((carry >> 7) + s(i)) mod 128`. A
+zero top digit is cut off. Prints `n`, as `main.sml` does.
+
+Deviations:
+- Added last lines: the result's length and `check`, a hash of its digits
+  (`h = h * 31 + digit`), since `main.sml` prints only `n` (and, with
+  `--check`, whether the result equals `SequentialAdd`'s).
+- Digits are `U32` in `Array<U32>`, not `Word8`; every sum stays below 256, so
+  the `Word8` arithmetic never wraps and the values are the same.
+- `SeqBasis.scan`'s recursive scan of the block totals is its sequential path
+  (5 totals here, under its grain).
+- Size: `main.sml`'s default. The harness runs `bignum-add-opt` at
+  `-n 500000000` instead.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, adding with
+`SequentialAdd.sml`'s carry loop, which gives the same digits) takes 0.37 s.
