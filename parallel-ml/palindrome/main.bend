@@ -97,24 +97,28 @@ def with.go(-A: Type, -R: Type, w: With<A>, k: A -> Array<U32> -> R) -> R:
 type SE<-E: Data> is Data:
   SE{e: E, k: U32, n: U32, z: U32}
 
-# foldl op acc over f(i), i in [i, i + k)
+# foldl op acc over f(i), i in [i, i + k), with r = (t, v) holding the value
+# not yet added
 @unsafe
-def scan.fold(~T: Type, ~E: Data, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+i:U32 -> T -> T & U32, k: Nat, +e: E, +i: U32, +acc: U32, t: T) -> T & U32:
+def scan.fold(~T: Type, ~E: Data, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+i:U32 -> T -> T & U32, r: T & U32, k: Nat, +e: E, +i: U32, +acc: U32) -> T & U32:
+  (t, +v) = r
   match k:
     case 0n:
-      (t, acc)
+      (t, op(acc, v))
     case 1n+p:
-      pair.go(T, U32, T & U32, f(e, i, t), t2 => +v => scan.fold(T, E, op, f, p, e, (i + 1 : U32), op(acc, v), t2))
+      scan.fold(T, E, op, f, f(e, i, t), p, e, (i + 1 : U32), op(acc, v))
 
-# over [i, i + k): a[j] = acc, then acc = op(acc, f(i)), j counting from j
+# over [i, i + k): a[j] = acc, then acc = op(acc, f(i)), j counting from j;
+# r = (t, v) holds the value not yet added
 @unsafe
-def scan.bump(~T: Type, ~E: Data, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+i:U32 -> T -> T & U32, k: Nat, +e: E, +i: U32, +j: U32, +acc: U32, w: With<T>) -> With<T> & U32:
+def scan.bump(~T: Type, ~E: Data, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+i:U32 -> T -> T & U32, r: T & U32, k: Nat, +e: E, +i: U32, +j: U32, +acc: U32, a: Array<U32>) -> With<T> & U32:
+  (t, +v) = r
   match k:
     case 0n:
-      (w, acc)
+      (With{t, a}, op(acc, v))
     case 1n+p:
-      With{t, a} = w
-      pair.go(T, U32, With<T> & U32, f(e, i, t), t2 => +v => scan.bump(T, E, op, f, p, e, (i + 1 : U32), (j + 1 : U32), op(acc, v), With{t2, a[j] <- acc}))
+      +acc2 = op(acc, v)
+      scan.bump(T, E, op, f, f(e, i, t), p, e, (i + 1 : U32), (j + 1 : U32), acc2, a[j] <- acc2)
 
 def scan.lo(+b: U32, +k: U32) -> U32:
   (b * k : U32)
@@ -127,7 +131,7 @@ def scan.sum(~T: Type, ~E: Data, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+
   match se:
     case SE{+e, +k, +n, +z}:
       With{t, a} = w
-      pair.go(T, U32, With<T>, scan.fold(~T, ~E, ~op, ~f, U32.to_nat((scan.hi(b, k, n) - scan.lo(b, k) : U32)), e, scan.lo(b, k), z, t), t2 => +s => With{t2, a[b] <- s})
+      pair.go(T, U32, With<T>, scan.fold(~T, ~E, ~op, ~f, (t, z), U32.to_nat((scan.hi(b, k, n) - scan.lo(b, k) : U32)), e, scan.lo(b, k), z), t2 => +s => With{t2, a[b] <- s})
 
 # The state with the block prefixes p (read only) and the result r
 type With2<-A: Type> is Type:
@@ -153,11 +157,11 @@ def scan.put(~T: Type, ~E: Data, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+
   match se:
     case SE{+e, +k, +n, +z}:
       With2{t, p, r} = w
-      pair.go(Array<U32>, U32, With2<T>, p[b], p2 => +c => pair.go(With<T>, U32, With2<T>, scan.bump(~T, ~E, ~op, ~f, U32.to_nat((scan.hi(b, k, n) - scan.lo(b, k) : U32)), e, scan.lo(b, k), scan.lo(b, k), c, With{t, r}), w2 => +x => with.go(T, With2<T>, w2, t2 => r2 => With2{t2, p2, r2})))
+      pair.go(Array<U32>, U32, With2<T>, p[b], p2 => +c => pair.go(With<T>, U32, With2<T>, scan.bump(~T, ~E, ~op, ~f, (t, z), U32.to_nat((scan.hi(b, k, n) - scan.lo(b, k) : U32)), e, scan.lo(b, k), scan.lo(b, k), c, r), w2 => +x => with.go(T, With2<T>, w2, t2 => r2 => With2{t2, p2, r2})))
 
 # the sequential scan of the block sums: (sums, prefixes of m + 1)
 def scan.sums(~op: @+a:U32 -> @+b:U32 -> U32, +m: U32, +z: U32, s: Array<U32>) -> Array<U32> & Array<U32>:
-  pair.go(With<Array<U32>>, U32, Array<U32> & Array<U32>, scan.bump(~Array<U32>, ~U32, ~op, ~(+e => +i => t => t[i]), U32.to_nat(m), 0, 0, 0, z, With{s, Array.new(U32, depth((m + 1 : U32)), 0)}), w => +tot => with.go(Array<U32>, Array<U32> & Array<U32>, w, s2 => ps => (s2, ps[m] <- tot)))
+  pair.go(With<Array<U32>>, U32, Array<U32> & Array<U32>, scan.bump(~Array<U32>, ~U32, ~op, ~(+e => +i => t => t[i]), (s, z), U32.to_nat(m), 0, 0, 0, z, Array.new(U32, depth((m + 1 : U32)), 0)), w => +tot => with.go(Array<U32>, Array<U32> & Array<U32>, w, s2 => ps => (s2, ps[m] <- tot)))
 
 def with2.go(-A: Type, -R: Type, w: With2<A>, k: A -> Array<U32> -> Array<U32> -> R) -> R:
   With2{t, p, r} = w
@@ -167,7 +171,7 @@ def with2.go(-A: Type, -R: Type, w: With2<A>, k: A -> Array<U32> -> Array<U32> -
 def scan.at(~T: Type, ~E: Data, ~split: T -> T & T, ~join: T -> T -> T, ~op: @+a:U32 -> @+b:U32 -> U32, ~f: @+e:E -> @+i:U32 -> T -> T & U32, small: Bool, +e: E, +k: U32, +z: U32, +n: U32, t: T) -> T & Array<U32>:
   match small:
     case True{}:
-      pair.go(With<T>, U32, T & Array<U32>, scan.bump(~T, ~E, ~op, ~f, U32.to_nat(n), e, 0, 0, z, With{t, Array.new(U32, depth((n + 1 : U32)), 0)}), w => +tot => with.go(T, T & Array<U32>, w, t2 => r => (t2, r[n] <- tot)))
+      pair.go(With<T>, U32, T & Array<U32>, scan.bump(~T, ~E, ~op, ~f, (t, z), U32.to_nat(n), e, 0, 0, z, Array.new(U32, depth((n + 1 : U32)), 0)), w => +tot => with.go(T, T & Array<U32>, w, t2 => r => (t2, r[n] <- tot)))
     case False{}:
       +m = (1 + (n - 1) / k : U32)
       +se = {SE{e, k, n, z} : SE<E>}
@@ -262,19 +266,41 @@ def bwd(+n: U32, +i: U32, t: Two) -> Two & U32:
   Two{s, b} = t
   bwd.at(n, i, s, b[i])
 
-# H(i, j) = (P[j] - P[i]) * bp[n - i - 1] mod p, with P the prefixes in f
-def hash.fin(+d: U32, +o: U32, r: Array<U32> & U32) -> Array<U32> & U32:
-  (bp, +x) = r
-  (bp, mul(d, x))
+type HR is Type:
+  HR{bp: Array<U32>, x: Array<U32>, h: U32}
 
-def hash(+n: U32, +i: U32, +j: U32, bp: Array<U32>, f: Array<U32>) -> Array<U32> & Array<U32> & U32:
-  pair.go(Array<U32>, U32, Array<U32> & Array<U32> & U32, f[j], f2 => +last => pair.go(Array<U32>, U32, Array<U32> & Array<U32> & U32, f2[i], f3 => +first => pair.go(Array<U32>, U32, Array<U32> & Array<U32> & U32, hash.fin(U32.from_nat(modp(Nat.sub(Nat.add(U32.to_nat(last), 1045678717n), U32.to_nat(first)))), 0, bp[(n - i - 1 : U32)]), bp2 => +h => (bp2, f3, h))))
+# (a - b) mod p, for a, b below p
+def subp(+a: U32, +b: U32) -> U32:
+  U32.from_nat(modp(Nat.sub(Nat.add(U32.to_nat(a), 1045678717n), U32.to_nat(b))))
+
+def hash.off(+d: U32, x: Array<U32>, r: Array<U32> & U32) -> HR:
+  (bp, +o) = r
+  HR{bp, x, mul(d, o)}
+
+def hash.first(+n: U32, +i: U32, +last: U32, bp: Array<U32>, r: Array<U32> & U32) -> HR:
+  (x, +first) = r
+  hash.off(subp(last, first), x, bp[(n - i - 1 : U32)])
+
+def hash.last(+n: U32, +i: U32, bp: Array<U32>, r: Array<U32> & U32) -> HR:
+  (x, +last) = r
+  hash.first(n, i, last, bp, x[i])
+
+# H(i, j) = (P[j] - P[i]) * bp[n - i - 1] mod p, with P the prefixes in x
+def hash(+n: U32, +i: U32, +j: U32, bp: Array<U32>, x: Array<U32>) -> HR:
+  hash.last(n, i, bp, x[j])
+
+def perhaps.back(+hf: U32, f: Array<U32>, r: HR) -> H & Bool:
+  HR{bp, b, +hb} = r
+  (H{bp, f, b}, U32.is_eq(hf, hb))
+
+def perhaps.fwd(+n: U32, +i: U32, +j: U32, b: Array<U32>, r: HR) -> H & Bool:
+  HR{bp, f, +hf} = r
+  perhaps.back(hf, f, hash(n, (n - j : U32), (n - i : U32), bp, b))
 
 # perhaps (i, j): forward H(i, j) = backward H(n - j, n - i)
 def perhaps(+n: U32, +i: U32, +j: U32, t: H) -> H & Bool:
   H{bp, f, b} = t
-  pair.go(Array<U32>, Array<U32> & U32, H & Bool, hash(n, i, j, bp, f), bp2 => r => pair.go(Array<U32>, U32, H & Bool, r, f2 => +hf =>
-    pair.go(Array<U32>, Array<U32> & U32, H & Bool, hash(n, (n - j : U32), (n - i : U32), bp2, b), bp3 => r2 => pair.go(Array<U32>, U32, H & Bool, r2, b2 => +hb => (H{bp3, f2, b2}, U32.is_eq(hf, hb))))))
+  perhaps.fwd(n, i, j, b, hash(n, i, j, bp, f))
 
 # Pal.longest
 # -----------
@@ -302,6 +328,11 @@ def bs.at(yes: Bool, +odd: Bool, +n: U32, +c: U32, +lo: U32, +mid: U32, +hi: U32
     case False{}:
       bs(odd, n, c, lo, mid, t)
 
+@unsafe
+def bs.next(+odd: Bool, +n: U32, +c: U32, +lo: U32, +mid: U32, +hi: U32, r: H & Bool) -> H & U32:
+  (t, yes) = r
+  bs.at(yes, odd, n, c, lo, mid, hi, t)
+
 # bs (i, j)
 @unsafe
 def bs(+odd: Bool, +n: U32, +c: U32, +lo: U32, +hi: U32, t: H) -> H & U32:
@@ -314,7 +345,7 @@ def bs.go(one: Bool, +odd: Bool, +n: U32, +c: U32, +lo: U32, +hi: U32, t: H) -> 
       (t, lo)
     case False{}:
       +mid = ((lo + hi) / 2 : U32)
-      pair.go(H, Bool, H & U32, check(odd, n, c, mid, t), t2 => yes => bs.at(yes, odd, n, c, lo, mid, hi, t2))
+      bs.next(odd, n, c, lo, mid, hi, check(odd, n, c, mid, t))
 
 @unsafe
 def double.at(yes: Bool, +odd: Bool, +n: U32, +c: U32, +i: U32, t: H) -> H & U32:
@@ -324,10 +355,15 @@ def double.at(yes: Bool, +odd: Bool, +n: U32, +c: U32, +i: U32, t: H) -> H & U32
     case False{}:
       bs(odd, n, c, i, (2 * i : U32), t)
 
+@unsafe
+def double.next(+odd: Bool, +n: U32, +c: U32, +i: U32, r: H & Bool) -> H & U32:
+  (t, yes) = r
+  double.at(yes, odd, n, c, i, t)
+
 # double i
 @unsafe
 def double(+odd: Bool, +n: U32, +c: U32, +i: U32, t: H) -> H & U32:
-  pair.go(H, Bool, H & U32, check(odd, n, c, (2 * i : U32), t), t2 => yes => double.at(yes, odd, n, c, i, t2))
+  double.next(odd, n, c, i, check(odd, n, c, (2 * i : U32), t))
 
 def search.at(yes: Bool, +odd: Bool, +n: U32, +c: U32, t: H) -> H & U32:
   match yes:
@@ -336,9 +372,13 @@ def search.at(yes: Bool, +odd: Bool, +n: U32, +c: U32, t: H) -> H & U32:
     case False{}:
       (t, 0)
 
+def search.next(+odd: Bool, +n: U32, +c: U32, r: H & Bool) -> H & U32:
+  (t, yes) = r
+  search.at(yes, odd, n, c, t)
+
 # binarySearch (check c)
 def search(+odd: Bool, +n: U32, +c: U32, t: H) -> H & U32:
-  pair.go(H, Bool, H & U32, check(odd, n, c, 1, t), t2 => yes => search.at(yes, odd, n, c, t2))
+  search.next(odd, n, c, check(odd, n, c, 1, t))
 
 type IL is Data:
   IL{i: U32, l: U32}
@@ -351,6 +391,11 @@ def maxval(a: IL, b: IL) -> IL:
 type Env is Data:
   Env{odd: Bool, n: U32}
 
+@unsafe
+def best.put(k: Nat, +odd: Bool, +n: U32, +i: U32, acc: IL, r: H & U32) -> IL:
+  (t, +l) = r
+  best.fold(k, odd, n, (i + 1 : U32), maxval(acc, IL{i, l}), t)
+
 # foldl maxval acc over (i, binarySearch (check i)), i in [i, i + k)
 @unsafe
 def best.fold(k: Nat, +odd: Bool, +n: U32, +i: U32, acc: IL, t: H) -> IL:
@@ -358,7 +403,7 @@ def best.fold(k: Nat, +odd: Bool, +n: U32, +i: U32, acc: IL, t: H) -> IL:
     case 0n:
       acc
     case 1n+p:
-      pair.go(H, U32, IL, search(odd, n, i, t), t2 => +l => best.fold(p, odd, n, (i + 1 : U32), maxval(acc, IL{i, l}), t2))
+      best.put(p, odd, n, i, acc, search(odd, n, i, t))
 
 def best.leaf(+e: Env, +b: U32, t: H) -> IL:
   match e:
@@ -381,7 +426,17 @@ def ver.fold(k: Nat, +i: U32, +j: U32, +x: U32, acc: Bool, s: Array<U32>) -> Boo
     case 0n:
       acc
     case 1n+p:
-      pair.go(Array<U32>, U32, Bool, s[x], s2 => +a => pair.go(Array<U32>, U32, Bool, s2[(i + j - x - 1 : U32)], s3 => +b => ver.fold(p, i, j, (x + 1 : U32), acc && U32.is_eq(a, b), s3)))
+      ver.a(p, i, j, x, acc, s[x])
+
+@unsafe
+def ver.b(k: Nat, +i: U32, +j: U32, +x: U32, acc: Bool, +a: U32, r: Array<U32> & U32) -> Bool:
+  (s, +b) = r
+  ver.fold(k, i, j, (x + 1 : U32), acc && U32.is_eq(a, b), s)
+
+@unsafe
+def ver.a(k: Nat, +i: U32, +j: U32, +x: U32, acc: Bool, r: Array<U32> & U32) -> Bool:
+  (s, +a) = r
+  ver.b(k, i, j, x, acc, a, s[(i + j - x - 1 : U32)])
 
 def ver.leaf(+e: VE, +b: U32, s: Array<U32>) -> Bool:
   match e:

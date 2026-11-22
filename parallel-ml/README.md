@@ -27,7 +27,7 @@ programs that make the quick set.
 | `bignum-add-opt` | `bignum-add-opt/Add.sml`, `bignum-add/Bignum.sml` | two 100,000,000-digit bignums | `-n 500000000` | 0.77 s | 0.25 s |
 | `primes` | `primes/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | `-N 100000000` | 0.72 s | 0.72 s |
 | `primes-simple-bool` | `primes-simple-bool/primes.sml`, mpllib `SeqBasis.filter` | primes up to 100,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.69 s | 0.69 s |
-| `palindrome` | `palindrome/Pal.sml`, `main.sml` | `abab...` of 1,000,000 characters | `-N 1000000` | 4.0 s | 1.1 s |
+| `palindrome` | `palindrome/Pal.sml`, `main.sml` | `abab...` of 1,000,000 characters | `-N 1000000` | 0.99 s | 0.16 s |
 | `wc` | `wc/MkWC.sml`, `main.sml` | 100,000,000 generated characters | (not in `exp.json`; default `-n 100000000`) | 0.44 s | 0.16 s |
 | `wc-opt` | `wc-opt/WC.sml`, `main.sml` | 100,000,000 generated characters | `-infile rmat-10M-symm` | 0.47 s | 0.12 s |
 | `primes-blocked` | `primes-blocked/primes-blocked.sml`, mpllib `SeqBasis.filter` | primes up to 200,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.45 s | 0.17 s |
