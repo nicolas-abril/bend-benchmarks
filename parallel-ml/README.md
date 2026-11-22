@@ -44,6 +44,7 @@ programs that make the quick set.
 | `high-frag` | `high-frag/main.sml` | 100 trees of 1,000,000 leaves | (not in `exp.json`; default) | 1.0 s | 0.25 s |
 | `tinykaboom` | `tinykaboom/TinyKaboom.sml`, `main.sml`, mpllib `SeqBasis` | 10 frames of 100 x 100 pixels | `-width 100 -height 100 -frames 10 -fps 1` | 0.79 s | 0.15 s |
 | `pure-msort` | `pure-msort/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.3 s | 0.19 s |
+| `ocaml-mandelbrot` | `ocaml-mandelbrot/main.sml`, mpllib `SeqBasis` | an 8000 x 8000 bitmap | (not in `exp.json`; default `-w 16000`) | 2.3 s | 0.42 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1005,3 +1006,26 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same input sorted
 by `qsort`) takes 0.99 s.
+
+## `ocaml-mandelbrot`
+
+`main.sml`'s Mandelbrot set, a MaPLe version of the OCaml benchmarks-game
+program `ocaml-source.ml`, on an 8000 x 8000 grid: each point `(x / (w/2) - 1.5,
+y / (w/2) - 1)` is iterated up to 50 times (`zi = 2 zr zi + ci`,
+`zr = tr - ti + cr`, out when `tr + ti > 4`), and the bits are packed eight to a
+byte, MSB first, a row's last byte padded. The rows are cut into
+`num_domains = min (500, w, ceil (w * w / 1000))` contiguous ranges, and one
+worker per range runs in parallel (`SeqBasis.tabulate 1`), filling its rows
+sequentially. Prints `w` and `main.sml`'s `use -output` line, then a `p4` line:
+a hash (`h = h * 31 + byte`) of the P4 file `main.sml` writes with `-output`
+(the header `P4\n<w> <w>\n`, then every worker's bytes in order).
+
+Deviations:
+- `real` is `F32`.
+- The workers write into one bitmap, a byte per `U32` slot, rather than
+  returning one array each; a worker's row y starts at byte `y * bw`, where
+  `main.sml`'s pointer is too, since the byte is 0 at every row start.
+- Size: half `main.sml`'s default of 16,000 (not in `exp.json`), so that one
+  thread takes a few seconds rather than half a minute.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 2.1 s.
