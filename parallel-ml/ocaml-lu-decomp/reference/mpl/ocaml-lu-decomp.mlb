@@ -1,0 +1,10 @@
+(* Origin: MPLLang/parallel-ml-bench @ 3831357ad8d1e1929feea8c4d81443302cbc0698, mpl/bench/ocaml-lu-decomp/ocaml-lu-decomp.mlb
+ * Licence: MIT (LICENSES/parallel-ml-bench-MIT), copyright MPL Developers
+ * Copied unchanged apart from this header. *)
+../../lib.mlb
+(*local
+  $(SML_LIB)/smlnj-lib/Util/smlnj-lib.mlb
+in
+  structure Random
+end*)
+main.sml

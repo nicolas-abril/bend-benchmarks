@@ -61,6 +61,7 @@ programs that make the quick set.
 | `shuf` | `shuf/main.sml`, mpllib `Shuffle`, `CountingSort` | the lines of 64,000,000 generated characters | (not in `exp.json`; reads a file) | 0.63 s | 0.33 s |
 | `lu` | `lu/main.sml`, `Lu_kji.sml`, `DenseMatColMajor.sml`, `Mult.sml` | 1024 x 1024 | (not in `exp.json`; default `-n 10000`) | 1.3 s | 0.39 s |
 | `ocaml-binarytrees5` | `ocaml-binarytrees5/main.sml` | `max_depth` 21 | `-max_depth 19` | 2.0 s | 0.6 s |
+| `ocaml-lu-decomp` | `ocaml-lu-decomp/main.sml` | a 2048 x 2048 matrix | `-mat_size 1024` | 1.6 s | 0.5 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1429,3 +1430,27 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `malloc`'d nodes,
 freed as they are checked) takes 8.0 s.
+
+## `ocaml-lu-decomp`
+
+`main.sml`'s LU decomposition without pivoting (a MaPLe version of the OCaml
+`LU_decomposition`, `ocaml-source.ml`) of a 2048 x 2048 matrix, entry (i, j)
+`1 + randReal 100.0 (i n + j)` with `main.sml`'s hash generator
+(`100 (hash seed mod 1000001) / 10^6`), tabulated sequentially. `lup` copies
+the matrix (`parallel_copy`: parts of 10,000, `parfor 1`), then for every pivot
+k eliminates the rows below it in parallel (`ForkJoin.parfor 16`): a row's
+factor is `a[row][k] / a[k][k]`, its columns after k lose `factor * a[k][col]`
+and its column k becomes the factor. L (unit lower) and U are then tabulated
+in parallel (`parallel_create`, `parfor 10000`). Prints `mat_size` and
+`chunk_size`, as `main.sml` does, then a `check` line.
+
+Deviations:
+- `Util.hash32` for `Util.hash`; `real` is `F32` (no entry of L or U
+  overflows at this size).
+- An added last line, `check`, a hash of the bits of every entry of L, then
+  of U (`h = h * 31 + bits`), since `main.sml` prints only timings.
+- Size: twice the harness's `-mat_size 1024` (`main.sml` defaults to 1200),
+  since one thread takes 0.22 s at 1024.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, vectorized by the
+compiler) takes 0.24 s.
