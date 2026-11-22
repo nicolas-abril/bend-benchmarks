@@ -89,6 +89,7 @@ programs that make the quick set.
 | `max-indep-set` | `max-indep-set/MIS.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | MIS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.69 s | 0.53 s |
 | `low-d-decomp` | `low-d-decomp/ldd-alt.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | LDD (b = 0.3) of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.18 s | 0.39 s |
 | `centrality` | `centrality/BC.sml`, `main.sml`, `OffsetSearch.sml` | BC from vertex 0 of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.56 s | 1.12 s |
+| `delaunay` | `delaunay/main.sml`, `DelaunayTriangulation.sml`, `Split.sml`, mpllib `Topology2D`, `NearestNeighbors` | 1,000,000 points in a square | `-input uniform-circle-1M` | 3.6 s | 1.0 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2501,6 +2502,89 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`,
 the graph built with `qsort`, the same rounds and float order) takes 3.5 s,
 most of it the sort.
+
+## `delaunay`
+
+The Delaunay triangulation of n = 1,000,000 points by `DelaunayTriangulation.sml`'s
+parallel incremental insertion over mpllib's `Topology2D` mesh. The points are
+`main.sml`'s generator: point i is `(rand(2i), rand(2i + 1))`,
+`rand(s) = (hash(15210 + s) mod 10^6) / 10^6` (`Seq.tabulate`, grain 5000).
+`generateBoundary` takes the points' box with two `Seq.reduce`s (blocks of
+5000) and `initialMeshWithBoundaryCircle` puts 10 boundary points on a circle
+of radius 10 |max - min| around it, tabulating the mesh's arrays in parallel
+(grain 5000; `reserved` with grain 10,000; `allVertices` with grain 5000).
+Point 0 is inserted from the boundary's first triangle; then `smallLoop`
+inserts points one at a time up to 10,000, each walking (`findPoint`) from the
+triangle of its nearest inserted point, found in a `NearestNeighbors` quadtree
+of leaves of 16 that is rebuilt (the done points gathered with `Seq.map`, then
+`makeTree`) when 10, 100, 1000, ... points are in, while at most n / 10 are, and
+ripping and tenting its cavity (`ripAndTentCavity`: a split, then flips).
+Then rounds of batches (the last round's losers first, then fresh points, up to
+3.5% of the points in and at most n / 10): a parallel loop (grain 20) walks
+each point to its triangle and reserves the vertices around its cavity
+(`loopPerimeter` with `writeMax`), a parallel loop (grain 20) checks which
+points hold every reservation and rips and tents the winners' cavities (they
+are disjoint, so each is rewritten in place), and `Split.split` (blocks of
+2000) splits the batch into winners and losers. The winners of every round
+make the done list, flattened (`Seq.flatten`, blocks of 5000 in parallel) for
+a rebuild of the quadtree. `main.sml` prints `num rounds` and, with no
+`-output`, the two lines `to see output, use -output and -resolution
+arguments` and `for example: ...`, which the port prints, with an added `check`
+line: a hash of the mesh (`h = h * 31 + x` over each triangle's three vertices
+and three neighbours, in triangle order, 2^32 - 1 for `INVALID_ID`).
+
+The mesh is one `U32` array of 8 slots a triangle (its vertices at 8t to
+8t + 2, its neighbours at 8t + 4 to 8t + 6), `triangleOfVertex`, `reserved`
+(id + 1, 0 for `~1`), and the points; every lane reads the whole mesh through
+an `@unsafe` `Array.fork` handle, writes only the triangles of its own cavities,
+and reserves with Base's `Array.atomic.max` (MaPLe's compare-and-swap loop).
+The quadtree is `nearest-nbrs`' port (a Bend datatype shared by every lane).
+
+Deviations:
+- `Util.hash32` for `Util.hash64`; coordinates are `F32` and so are the
+  geometric predicates (`counterClockwise`, `inCircle` through `Geometry3D`'s
+  cross and dot), the boundary circle (`F32` `cos` and `sin`) and the batch
+  size (`Real.round`, to nearest even, of `F32`). An `F32` predicate can decide
+  differently from MaPLe's double one, so the mesh and the number of rounds
+  can differ from what MaPLe computes on the same points; the C check
+  computes in `float` in the same order and agrees with the port exactly.
+- The rip-and-tent loop is two parallel loops of the same grain (20): the
+  checks of every point of the batch, then the rip-and-tents of the winners.
+  In MaPLe's single loop a losing point can check its reservations while a
+  winner rewrites the mesh under it, and whether it still finds (and clears)
+  every vertex it reserved then depends on the timing, which changes the
+  later rounds; checking every point first is one schedule MaPLe can run and
+  makes the rounds deterministic. (`delaunay-animation` splits the loop the
+  same way.)
+- `Split.split`'s two `parfor 1` loops over its blocks (the counts, then the
+  writes) run sequentially, block by block. Forked, they make Bend's scheduler
+  leave the following rounds' loops on one thread: with them forked the port
+  took 5.5 s on one thread and 4.4 s on ten, against 3.6 s and 1.0 s.
+- The mesh's points are the input points from the start (MaPLe writes point
+  i into `vdata` when it inserts it; no triangle names a vertex before then).
+- Each round's winners go into one array `d` that holds every round's
+  winners, at the next free slot (MaPLe allocates an array a round); the done
+  list is a list of runs of `d` or of `allVertices`, and `Seq.flatten`'s blocks
+  find their first run by walking that list rather than by a binary search over
+  the offsets; the flattened array becomes the new `d`. (At this size the
+  rounds never rebuild the quadtree: that needs between 100,000 and n / 10
+  points in.)
+- The quadtree's deviations are `nearest-nbrs`' (a leaf's indices as a list,
+  `CountingSort`'s sequential scan); `nearestNeighbor`'s `isSamePoint` (always
+  false) is a comparison with the index 2^32 - 1, which no point has.
+- `replaceNeighbor` of a triangle without the old neighbour (MaPLe raises
+  `FailedReplaceNeighbor`) leaves it unchanged; the C check exits there, and
+  it never does.
+- The timing lines (`generated input in`, `Benchmark.run`'s) are not printed,
+  and the image output (`-output`), `-show-delaunay-round-stats` and
+  `-report-delaunay-times` are not ported (off by default).
+- Size: `main.sml`'s default of 1,000,000 points; the harness reads
+  `uniform-circle-1M` (a million points in a disc) instead.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`)
+takes 2.3 s. `expected.txt` is its output; it was checked against the port at
+small sizes and, with a smaller `initialThreshold` (its second argument), on
+runs that rebuild the quadtree in the rounds and flatten the done list.
 
 ## Not ported
 
