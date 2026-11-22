@@ -56,6 +56,7 @@ programs that make the quick set.
 | `ocaml-nbody-imm` | `ocaml-nbody-imm/main.sml`, mpllib `PureSeq`, `SeqBasis` | 1024 bodies, 500 steps | `-n 500 -num_bodies 1024` | 1.7 s | 0.27 s |
 | `sparse-mxv-opt` | `sparse-mxv-opt/main.sml`, `SparseMxV.sml`, mpllib `SeqBasis` | 2,000,000 rows of 100 | `-n 200000000` | 0.50 s | 0.20 s |
 | `ocaml-nbody-packed` | `ocaml-nbody-packed/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.3 s | 0.65 s |
+| `ocaml-game-of-life` | `ocaml-game-of-life/main.sml` | 100 steps on a 1024 x 1024 board | `-n_times 100 -board_size 1024` | 2.1 s | 0.5 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1272,3 +1273,27 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `ocaml-nbody`'s
 with the progress lines) takes 0.95 s.
+
+## `ocaml-game-of-life`
+
+`main.sml`'s game of life (a MaPLe version of the OCaml `game_of_life`,
+`ocaml-source.ml`), 100 steps on a 1024 x 1024 board, as the harness runs it
+(`-n_times 100 -board_size 1024`). Cell (i, j) starts as `hash (i * 1024 + j)
+mod 2` (the second board as `hash (1024^2 + i * 1024 + j) mod 2`). A step fills
+the other board from this one: rows in parallel
+(`ForkJoin.parfor (max 1 (10000 div 1024))`, 9 rows), each row sequentially,
+then the boards swap. A cell's `neighbourhood` sums the 3 x 3 square around it,
+the cell itself included (as `main.sml` and the OCaml source have it), cells
+off the board counting 0 (the SML's `handle _ => 0`); a live cell lives on at
+2 or 3, a dead one is born at 3. Prints `n_times`, `board_size` and the
+`use -output` line, then a `ppm` line.
+
+Deviations:
+- `Util.hash32` for `Util.hash`.
+- The boards are flat row-major arrays rather than vectors of row arrays; an
+  out-of-range index is tested rather than caught.
+- An added last line, `ppm`, a hash (`h = h * 31 + byte`) of the PPM file
+  `main.sml` writes with `-output` (`P6 1024 1024 255 `, then a white pixel for
+  a dead cell and a black one for a live cell).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.26 s.
