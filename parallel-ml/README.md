@@ -2409,7 +2409,7 @@ Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
 A low-diameter decomposition with `LDD.ldd g 0.3` of `ldd-alt.sml` (the file
 `low-d-decomp.mlb` builds), over mpllib's `AdjInt` edge maps as in
 `max-indep-set`. `partition` shuffles the vertices (`Shuffle.shuffle`) and cuts
-them into pieces of `floor(e^(0.3 i))` vertices, the last one ending at n (52
+them into pieces of `floor(e^(0.3 i))` vertices, the last one ending at n (48
 pieces at this size). In round i the unclaimed vertices of piece i start their
 own clusters (`SeqBasis.tabFilter 1000` of `initialize_cluster`, which sets a
 vertex's cluster and visited flag) and join the frontier
@@ -2436,8 +2436,8 @@ Deviations:
   clusters and parents differ between runs; which vertices start clusters, and
   when each vertex is claimed, do not, so both lines are deterministic.
 - `partition`'s piece sizes `Real.floor (Math.pow (Math.e, b * i))` are a
-  table of the 64 values computed in double (`F32` rounds seven of the first
-  52 differently).
+  table of the 64 values computed in double (`F32` would round three of the 48
+  used here differently).
 - A vertex's cluster and parent are one `U32` array of pairs (2v, 2v + 1)
   rather than two arrays, so that the edge maps keep `max-indep-set`'s state
   of four arrays; the visited flags are a `U32` array.
