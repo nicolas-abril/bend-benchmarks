@@ -1,3 +1,4 @@
 # The curated set: deletion, quicksort, splay and finger trees, and two FP^2
 # programs of kinds not elsewhere in the repository.
 rbtree-del/main.bend
+qsort/main.bend

@@ -58,3 +58,39 @@ Expected output: the OCaml (`ocamlopt -O3`), Haskell (`ghc -O2`) and C++
 (`c++ -O3`) versions print 294000. The set of keys left, summed, also equals
 a Python simulation of the inserts and deletes (2131995648 mod 2^32, from a
 variant of the port that sums the keys).
+
+## qsort
+
+`test/fip/src/qsort/qsort-std.kk`, the FP^2 paper's "std" quicksort (the
+`fip` variant is `qsort-fip`); `reference/` also has `qsort-std-check.c`, a C
+transcription written for this repository to check the output. (The
+`qsort.hs`, `.ml` and `.swift` in `test/bench/` are another program, an
+in-place quicksort on arrays.)
+
+Build a list of n + 1 int32s from the generator `s = 22695477 s + 1` (seed
+13); then 10,000,000 / n times, quicksort it: take the head as the pivot,
+partition the rest into two new lists (not tail-recursive, a pair per
+element), sort the high part onto the accumulated result, cons the pivot,
+sort the low part onto that. Print the sum (int32, wrapping) of the last
+element of each sorted list.
+
+Size: n = 100,000, 100 sorts, the paper's size. Prints `total: -1490400`.
+Bend, one thread: 3.1 s (9 MB); the C transcription (`cc -O2`, `malloc` and
+`free` per cell): 3.6 s.
+
+Deviations:
+- Elements are int32 bit patterns in `U32`s; `y < x` is the signed
+  comparison (both sign bits flipped, then an unsigned compare), and the
+  total is printed as a signed int32.
+- `quicksort` is `@unsafe`: it recurses on the two halves of a partition,
+  which the termination checker does not see shrink. Koka marks it `div`
+  (`<pure>`).
+- `partition` returns a pair that a helper (`part.put`) opens to cons the
+  element onto one side; Koka's `val (lo, hi) = partition(x, yy)` in each
+  branch is the same recursion. The comparison is computed before the
+  recursive call, as in Koka.
+- The input list is a `List<&2, U32>` (shared by the 100 sorts), as in Koka,
+  where it is shared too.
+
+Expected output: the C transcription prints `total: -1490400` at 100,000 and
+`total: -1663073520` at 1000, as the port does (the interpreter too, at 1000).
