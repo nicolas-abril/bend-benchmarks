@@ -37,6 +37,7 @@ four kernels of the quick set.
 | `jacobi-1d` | `stencils/jacobi-1d` | N = 40000, TSTEPS = 40000 | 30x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 0.85 s | 0.26 s |
 | `jacobi-2d` | `stencils/jacobi-2d` | N = 1300, TSTEPS = 500 (LARGE) | 30x20 / 90x40 / 250x100 / 1300x500 / 2800x1000 | 0.93 s | 0.25 s |
 | `fdtd-2d` | `stencils/fdtd-2d` | NX, NY, TMAX = 1000, 1200, 500 (LARGE) | 20x30x20 / 60x80x40 / 200x240x100 / 1000x1200x500 / 2000x2600x1000 | 0.90 s | 0.35 s |
+| `heat-3d` | `stencils/heat-3d` | N = 120, TSTEPS = 500 (LARGE) | 10x20 / 20x40 / 40x100 / 120x500 / 200x1000 | 1.61 s | 0.42 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -450,3 +451,16 @@ Deviations:
 - `_fict_[t]` is `(DATA_TYPE) t`, computed at its use rather than kept in an
   array; the same value.
 - The three sizes are multiplied by the number of command-line words.
+
+## `heat-3d`
+
+The 3-D heat equation stencil over two grids: for the inner points,
+`B = 0.125 (A[i+1] - 2 A + A[i-1]) + 0.125 (A[j+1] - 2 A + A[j-1]) +
+0.125 (A[k+1] - 2 A + A[k-1]) + A`, in the C's order, then A from B the same way,
+TSTEPS times. The data is `init_array`'s. Size N = 120, TSTEPS = 500:
+PolyBench's LARGE, its default.
+
+Deviations:
+- A sweep carries `A[k-1]` and `A[k]` in locals and reads five new points per
+  cell; the values read are the same.
+- Both sizes are multiplied by the number of command-line words.
