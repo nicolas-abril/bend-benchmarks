@@ -1,0 +1,9 @@
+Origin: MPLLang/parallel-ml-bench @ 3831357ad8d1e1929feea8c4d81443302cbc0698, mpl/bench/ocaml-nbody-packed/README
+Licence: MIT (LICENSES/parallel-ml-bench-MIT), copyright MPL Developers
+Copied unchanged apart from these first four lines.
+
+difference from ocaml-nbody:
+  - explicit packing of planet type into a single array of floats
+    (this guarantees that flattening occurred, but after measuring
+    no performance improvement suggests that the other implementations
+    do actually manage to flatten.)

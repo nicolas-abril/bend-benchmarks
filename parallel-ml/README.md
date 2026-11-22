@@ -55,6 +55,7 @@ programs that make the quick set.
 | `sparse-mxv` | `sparse-mxv/main.sml`, `MkMXV.sml`, mpllib `DelayedSeq` | 2,000,000 rows of 100 | (not in `exp.json`; default `-n 100000000`) | 0.54 s | 0.22 s |
 | `ocaml-nbody-imm` | `ocaml-nbody-imm/main.sml`, mpllib `PureSeq`, `SeqBasis` | 1024 bodies, 500 steps | `-n 500 -num_bodies 1024` | 1.7 s | 0.27 s |
 | `sparse-mxv-opt` | `sparse-mxv-opt/main.sml`, `SparseMxV.sml`, mpllib `SeqBasis` | 2,000,000 rows of 100 | `-n 200000000` | 0.50 s | 0.20 s |
+| `ocaml-nbody-packed` | `ocaml-nbody-packed/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.3 s | 0.65 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1252,3 +1253,22 @@ Deviations: those of `sparse-mxv`. Size: the harness's `-n 200000000`
 
 Reference: C (`reference/c/main.c`, `sparse-mxv`'s, sequential, `cc -O2`)
 takes 0.35 s.
+
+## `ocaml-nbody-packed`
+
+`ocaml-nbody` with the bodies packed by hand into one array of 7n reals
+(`README`: "explicit packing of planet type into a single array of floats"):
+body i's x, y, z, vx, vy, vz and mass are at 7i to 7i + 6. 1024 bodies for 500
+steps (`main.sml`'s defaults). The velocity loop is a `ForkJoin.parfor 1` over
+the bodies, each writing its new velocity into the array; the rest is
+`ocaml-nbody`'s. Prints `main.sml`'s progress lines (`hello`,
+`initializing bodies...`, ...) and the two energies.
+
+Deviations:
+- The input: `main.sml` draws from SML/NJ's `Random`, not in mpllib; the port
+  uses `ocaml-nbody-imm`'s commented generator, as `ocaml-nbody` does, so the
+  three n-body ports print the same energies.
+- `real` is `F32`.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, `ocaml-nbody`'s
+with the progress lines) takes 0.95 s.
