@@ -29,6 +29,7 @@ four kernels of the quick set.
 | `bicg` | `linear-algebra/kernels/bicg` | M, N = 7600, 8400 | 38x42 / 116x124 / 390x410 / 1900x2100 / 1800x2200 | 0.09 s | 0.10 s |
 | `mvt` | `linear-algebra/kernels/mvt` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.22 s | 0.45 s |
 | `doitgen` | `linear-algebra/kernels/doitgen` | NR, NQ, NP = 250, 220, 270 (EXTRALARGE) | 10x8x12 / 25x20x30 / 50x40x60 / 150x140x160 / 250x220x270 | 2.26 s | 2.60 s |
+| `cholesky` | `linear-algebra/solvers/cholesky` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.72 s | 0.48 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -327,3 +328,17 @@ Deviations:
 - Each `sum[p]` accumulates in a local from 0, in the same order, and is written
   once into the `sum` array, which is then copied back as in the C.
 - The three sizes are multiplied by the number of command-line words.
+
+## `cholesky`
+
+Cholesky decomposition in place: for each row i, the entries left of the diagonal
+are reduced by the products of rows i and j and divided by `A[j][j]`, then the
+diagonal is reduced by the squares of the row and replaced by its square root.
+The matrix is `init_array`'s, the same as `lu`'s (a lower triangle times its
+transpose). PolyBench dumps the lower triangle only. Size N = 1000, between
+MEDIUM (400) and LARGE (2000, the default): as for `lu`, the O(N^3)
+initialisation costs more than the kernel, and LARGE takes about 6 s in Bend.
+
+Deviations:
+- As `lu`: `init_array`'s B is summed per element in a local and kept as the
+  matrix; an entry the kernel reduces over k accumulates in a local.
