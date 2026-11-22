@@ -36,6 +36,7 @@ four kernels of the quick set.
 | `gramschmidt` | `linear-algebra/solvers/gramschmidt` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.77 s | 0.91 s |
 | `jacobi-1d` | `stencils/jacobi-1d` | N = 40000, TSTEPS = 40000 | 30x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 0.85 s | 0.26 s |
 | `jacobi-2d` | `stencils/jacobi-2d` | N = 1300, TSTEPS = 500 (LARGE) | 30x20 / 90x40 / 250x100 / 1300x500 / 2800x1000 | 0.93 s | 0.25 s |
+| `fdtd-2d` | `stencils/fdtd-2d` | NX, NY, TMAX = 1000, 1200, 500 (LARGE) | 20x30x20 / 60x80x40 / 200x240x100 / 1000x1200x500 / 2000x2600x1000 | 0.90 s | 0.35 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -436,3 +437,16 @@ Deviations:
 - A sweep carries a row's centre and left points in locals and reads three new
   points per cell; the values read are the same.
 - Both sizes are multiplied by the number of command-line words.
+
+## `fdtd-2d`
+
+The 2-D finite-difference time-domain kernel over the fields ex, ey and hz: each
+step sets ey's first row to `_fict_[t]`, then updates ey from hz's vertical
+differences, ex from hz's horizontal differences, and hz from both. The data is
+`init_array`'s. PolyBench dumps ex, ey and hz. Size NX = 1000, NY = 1200,
+TMAX = 500: PolyBench's LARGE, its default.
+
+Deviations:
+- `_fict_[t]` is `(DATA_TYPE) t`, computed at its use rather than kept in an
+  array; the same value.
+- The three sizes are multiplied by the number of command-line words.
