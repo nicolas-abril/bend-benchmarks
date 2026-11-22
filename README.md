@@ -4,7 +4,7 @@ Benchmark programs for Bend (bend2), gathered in one place for measuring the
 compiler and runtime: Bend's own runtime suite, the Osprey compute kernels with
 their Bend ports, the Perceus set ported to Bend, and respelled versions of some
 of them. Every Bend program here builds with current bend2 and prints its
-expected output (last checked on bendlang/bend main 0e2f38f7, 2026-11-22: 75 of 75).
+expected output (last checked on bendlang/bend main 0e2f38f7, 2026-11-22: 73 of 73).
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
