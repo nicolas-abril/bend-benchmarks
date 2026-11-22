@@ -31,6 +31,7 @@ programs that make the quick set.
 | `wc` | `wc/MkWC.sml`, `main.sml` | 100,000,000 generated characters | (not in `exp.json`; default `-n 100000000`) | 0.44 s | 0.16 s |
 | `wc-opt` | `wc-opt/WC.sml`, `main.sml` | 100,000,000 generated characters | `-infile rmat-10M-symm` | 0.47 s | 0.12 s |
 | `primes-blocked` | `primes-blocked/primes-blocked.sml`, mpllib `SeqBasis.filter` | primes up to 200,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.45 s | 0.17 s |
+| `primes-segmented` | `primes-segmented/SegmentedPrimes.sml`, `TreeSeq.sml` | primes up to 300,000,000 | (not in `exp.json`; default `-N 100000000`) | 0.60 s | 0.13 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -670,3 +671,33 @@ count.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, byte flags)
 takes 0.33 s.
+
+## `primes-segmented`
+
+Every prime up to n = 300,000,000 by `SegmentedPrimes.primes_with_params` with
+`main.sml`'s default block-size-factor of 16. After the primes up to
+`floor (sqrt n)` (recursively, with the same parameters), the range [2, n + 1)
+is cut into blocks of `max (ceil (16 sqrt n), 1000)` numbers and
+`SeqBasis.reduce 1 TreeSeq.append` runs over them in parallel: each block makes
+its own flag array, unmarks the multiples of every sieving prime p with 2p
+below its end, counts what is left and writes those numbers into an array of its
+own (a `TreeSeq` `Flat` leaf); the reduce appends the leaves into a tree.
+`TreeSeq.to_array_seq` flattens it into one array, both halves of a node in
+parallel above 4096 elements. Prints `main.sml`'s four parameter lines (`N`,
+`block-size-factor 16.0`, `bits 64`, `report-times? no`), `number of primes`
+and `Util.summarizeArraySlice 8` of the primes.
+
+Deviations:
+- The primes are `U32`, not `Int64` (`-bits 64`, the default, which the port
+  prints; Bend has no 64-bit integer). The flags are `U32` (1 for `0w1`).
+- `F32` for `real` in the square root and the block size, as in `primes`.
+- `Util.ceilDiv lo p` is `(lo + p - 1) div p`, as in `primes-blocked`.
+- `TreeSeq` is a Bend datatype without `Elem` (the program never appends a
+  singleton); a `Flat` leaf holds its array and length. Each block's flag
+  array is a Bend array of the next power of two above the block's size.
+- An added last line, `check`, a hash of every prime (`h = h * 31 + p`).
+- Size: three times `main.sml`'s default of 100,000,000 (the harness does not
+  run this program), since the port takes under 0.2 s there.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, one reused byte
+flag array, the primes appended in block order) takes 0.45 s.

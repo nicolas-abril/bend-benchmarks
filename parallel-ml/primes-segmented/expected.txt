@@ -1,0 +1,7 @@
+N 300000000
+block-size-factor 16.0
+bits 64
+report-times? no
+number of primes 16252325
+result [2, 3, 5, 7, 11, 13, 17, ..., 299999977]
+check 614238282
