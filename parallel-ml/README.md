@@ -51,6 +51,7 @@ programs that make the quick set.
 | `mcss-opt` | `mcss-opt/main.sml`, `MCSS.sml`, mpllib `SeqBasis.reduce` | 100,000,000 reals | `-n 500000000` | 0.74 s | 0.09 s |
 | `msort-int32` | `msort-int32/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 2.2 s | 0.36 s |
 | `ocaml-nbody` | `ocaml-nbody/main.sml`, mpllib `SeqBasis` | 1024 bodies, 500 steps | (as `ocaml-nbody-imm`: `-n 500 -num_bodies 1024`) | 2.0 s | 0.4 s |
+| `samplesort` | `samplesort/main.sml`, mpllib `SampleSort` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.6 s | 0.20 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -1156,3 +1157,34 @@ Deviations:
   them `real ref`s in `main.sml`).
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.95 s.
+
+## `samplesort`
+
+Sorts n = 10,000,000 integers, element i being `hash(i) mod n` (tabulated in
+parallel, grain 10,000), with mpllib's `SampleSort.sort`. With
+`s = floor(sqrt n)` = 3162 there are s / 2 = 1581 blocks and s / 3 + 1 = 1055
+buckets. A regular sample of 1055 x 20 elements is gathered in parallel and
+sorted by mpllib's dual-pivot quicksort (`Quicksort.sortInPlace`, whose three
+parts are sorted in parallel above 8192 elements), and every 20th element is a
+bucket pivot. The blocks are copied, sorted and counted against the pivots in
+parallel (`parfor 1`, `mergeWithSamples`); the 1581 x 1055 counts are scanned
+(`Seq.scan`, blocked and parallel), transposed by `matrixDandC` (a parallel
+divide and conquer that halves the longer side down to 8000 cells), and
+scanned again; `transposeBlocks` moves every (block, bucket) run to its bucket
+by the same divide and conquer (down to 500 cells), and the buckets are sorted
+in parallel (`parfor 1`; each, at about 9,500 elements, by the parallel
+quicksort). Prints `N`, the `generating` line and `Util.summarizeArraySlice 8`
+of the result, as `main.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash64`; the elements are `U32`.
+- An added last line, `check`, a hash of the whole result (`h = h * 31 + x`).
+- `floor (sqrt n)` is an integer square root rather than `Real` arithmetic
+  (the same value).
+- The scans of the counts are the kit's `SeqBasis.scan`, whose block sums are
+  scanned sequentially (334 blocks here, under its grain).
+- Size: a tenth of `main.sml`'s default of 100,000,000 (the harness does not
+  run `samplesort`), so that one thread takes between one and two seconds.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same input sorted
+by `qsort`) takes 1.4 s.
