@@ -14,6 +14,7 @@ programs that make the quick set.
 | `msort` | `msort/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | `-N 20000000` | 1.9 s | 0.37 s |
 | `mcss` | `mcss/main.sml`, `MkMapReduceMCSS.sml` | 100,000,000 reals | `-n 500000000` (of `mcss-opt`) | 1.0 s | 0.12 s |
 | `tokens` | `tokens/tokens.sml`, mpllib `Tokenize` | 64,000,000 generated characters | `words256.txt` (154 MB) | 0.65 s | 0.22 s |
+| `quickhull` | `quickhull/main.sml`, `MkQuickhull.sml` | 20,000,000 points in a disc | `uniform-circle-20M` | 1.1 s | 0.19 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -141,8 +142,47 @@ Deviations:
 - The printed tokens are hashed, not printed; the hash is computed sequentially
   after the tokenizing, as the output loop is.
 - Bend's text is an `Array<U32>` of character codes, not a `char` sequence.
-- The scan over the block counts is the sequential path of `SeqBasis.scan`; the
-  size keeps the block count (6,401) under the grain, as `words256.txt`'s does
-  (15,400).
+- The scan over the block counts is only the sequential path of
+  `SeqBasis.scan`: at this size the 6,401 blocks are under its grain of 10,000.
+  (`words256.txt`'s 15,400 blocks would take its blocked parallel path.)
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.22 s.
+
+## `quickhull`
+
+The convex hull of n = 20,000,000 points by `MkQuickhull(OldDelayedSeq)`, the
+version `quickhull.mlb` builds. The points are `main.sml`'s own generator (used
+when no `-infile` is given): point i is `(1 + r cos t, 1 + r sin t)` with
+`r = sqrt(rand(2i))` and `t = 2 pi rand(2i + 1)`, `rand(s) = (hash(s) mod 10^6) /
+10^6`, uniform in a disc of radius 1. The leftmost and rightmost points come from
+one parallel reduce (`SeqBasis.reduce 5000` over `(i, i)`, from `(0, 0)`); every
+point is flagged by the side of the line between them and `MkPurishSplit.parSplit`
+splits the indices into the points above and below; the two sides are hulled in
+parallel. `parHull` finds the point farthest from its line (a parallel
+`SeqBasis.reduce 5000`, ties to the later point), forces the flags of its points
+(outside the left line, outside the right line, or thrown away) into an array,
+splits them, and recurses on both sides, in parallel when they hold more than 2048
+points. The split counts the left and right points of each block of 10,000 in
+parallel, scans the counts, and writes each block's points in parallel. The hull
+is a `TreeSeq` (`Leaf`, `Elem`, `Node` with its size), flattened by
+`Tree.toArraySeq` (in parallel above 4096 elements). Prints `hull size`, as
+`main.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash`; coordinates are `F32` (`Math.sqrt`, `cos` and
+  `sin` are Bend's `F32` functions, computed in double and rounded, as the C
+  check does), so the points and the hull are not MaPLe's. `Math.pi` is
+  `F32.pi` (3.14159265).
+- An added last line, `check`, a hash of the hull's point indices in order
+  (`h = h * 31 + i`), so that a wrong hull of the right size cannot pass.
+- `allIdx` is a materialized array of 0 to n - 1 (in MaPLe it is a delayed
+  `tabulate`), so the top-level flags and split read indices from it like every
+  other level. The scan of the block counts is sequential (`OldDelayedSeq.scan`
+  scans its block sums in parallel above 5000 blocks; there are 2,000 here).
+- `Tree.fromArraySeq idxs` for fewer than two points is a `Leaf` or an `Elem`
+  rather than a `Flat` slice of zero or one index.
+- The MaPLe harness reads `uniform-circle-20M`, 20,000,000 points from PBBS's
+  generator, as a file; this port generates the same number of points with
+  `main.sml`'s generator.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.55 s.
