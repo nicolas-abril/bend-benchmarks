@@ -35,6 +35,7 @@ programs that make the quick set.
 | `dense-matmul` | `dense-matmul/main.sml`, mpllib `TreeMatrix` | 1024 x 1024 | `-N 1024` | 0.89 s | 0.14 s |
 | `grep` | `grep/MkGrep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | `EE words256-shuffled.txt` | 0.79 s | 0.14 s |
 | `raytracer` | `raytracer/main.sml` | the rgbbox scene at 1000 x 1000 pixels | `-n 1000 -m 1000` | 1.0 s | 0.20 s |
+| `integrate` | `integrate/main.sml`, `MkIntegrate.sml`, mpllib `DelayedSeq` | 1,000,000,000 intervals | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.08 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -802,3 +803,27 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same BVH from a
 stable insertion sort, which orders the spheres as the merge sort does) takes
 0.85 s.
+
+## `integrate`
+
+The integral of `sqrt (1 / x)` over [1, 1000] by the midpoint rule with n =
+1,000,000,000 intervals, by `MkIntegrate(DelayedSeq)` (`main.sml`'s default
+`-impl delayed-seq`): `delta = 999 / n`, and `X = tabulate (fn i => f (s' + i
+delta)) n` with `s' = 1 + delta / 2` is a delayed sequence, so `reduce op+ 0.0 X`
+is one `SeqBasis.reduce 5000` over the indices (blocks of 5000 folded left from
+0, combined up a fork tree that splits at the middle block); the sum times
+`delta` is the result. No array is built. Prints `n`, `impl`, `check?`,
+`result` and the comparison with the exact answer (`correct? ...`), as
+`main.sml` does (it compares whether or not `-check` is given).
+
+Deviations:
+- `F32` for `real` (`Math.sqrt` is Bend's `F32.sqrt`, computed in double and
+  rounded), so the sum is a float sum in the same tree, not MaPLe's double
+  one. `Util.closeEnough` (within 10^-6) then holds or not by rounding luck:
+  at this size it holds, and the line is `correct? yes`; when it does not, the
+  error is printed by `F32.show`. The exact answer is the `F32` nearest it.
+- Size: ten times `main.sml`'s default of 100,000,000 (the harness runs
+  `integrate-opt` at 500,000,000), since the port sums 100,000,000 terms in
+  0.06 s.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.56 s.

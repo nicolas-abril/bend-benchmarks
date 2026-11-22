@@ -1,0 +1,5 @@
+n      1000000000
+impl   delayed-seq
+check? no
+result 61.245552
+correct? yes
