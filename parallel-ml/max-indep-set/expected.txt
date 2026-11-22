@@ -1,0 +1,5 @@
+num vertices: 4000000
+num edges: 39999948
+num elements = 875298
+Invalid Independent Set
+check 2449172512

@@ -86,6 +86,7 @@ programs that make the quick set.
 | `bfs-tree-entangled-fixed` | `bfs-tree-entangled-fixed/main.sml`, `NondetBFS.sml` | BFS with path lists on `randSymmGraph` of 2,000,000 vertices, degree 10 | (not in `exp.json`) | 1.15 s | 0.96 s |
 | `interval-tree` | `interval-tree/IntervalTree.sml`, `main.sml` | 1,000,000 intervals, 50,000 stab queries | (not in `exp.json`; default `-n 1000000 -q 10000`) | 2.2 s | 0.32 s |
 | `interval-tree-old` | `interval-tree-old/new-main.sml`, `IntervalTree.sml`, mpllib `AugMap` | 1,000,000 intervals, 100 report-all queries | (not in `exp.json`; default `-n 1000000 -q 100`) | 1.1 s | 0.21 s |
+| `max-indep-set` | `max-indep-set/MIS.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | MIS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.69 s | 0.53 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2347,6 +2348,60 @@ Deviations:
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.17 s, with
 two binary searches per query over the sorted starts and ends (a different
 algorithm; it checks the counts, which do not depend on the tree).
+
+## `max-indep-set`
+
+A maximal independent set with `MIS.mis`, over mpllib's `AdjInt` edge maps.
+The priorities P are `Shuffle.shuffle` of 0..n-1 (a `CountingSort` into
+2^((ceil log2 n - 7) div 2) buckets by a hash of the position, then a Knuth
+shuffle of each bucket, the buckets in parallel); `pr[i]` counts i's
+neighbours with a lower priority (`SeqBasis.tabulate 100`), and the roots are
+the vertices with `pr = 0` (`SeqBasis.filter 10000`). Until the finished count
+reaches n, the roots join the set (`vertex_foreach`), `removed = edge_map roots
+zero_out` (a compare-and-swap of each neighbour's `pr` to 0) and the new roots
+are `edge_map removed decrement_priority` (a fetch-and-add of -1 on a neighbour
+with a higher priority, `Array.atomic.add` here; the sequential decrement on a
+dense subset). A vertex subset is sparse (an array of vertices) below the
+threshold `m div (20 (1 + m div n))` and dense (n flags) from it on, converted
+by scans and parallel loops as `AdjacencyGraph.VertexSubset` does;
+`edge_map_sparse` maps blocks of 100 out-edges in parallel (each finding its
+first vertex by `BinarySearch`) and packs the results, `edge_map_dense` reduces
+over the vertices (grain 1000), each taking its first frontier neighbour whose
+update answers. Prints `num vertices`, `num edges`, `num elements =` and
+`verify_mis`'s line, as `main.sml` does, and an added `check`, the sum of
+`hash(v)` over the set (a set does not depend on the schedule).
+
+The graph is `randSymmGraph` at n = 4,000,000 and d = 10, as in `bfs`.
+
+`main.sml` prints `Invalid Independent Set` here, and so do the port and the C
+check: `decrement_priority_seq`, the update of dense subsets, answers `SOME d`
+whenever `pr[d]` was 1, also when it did not decrement it (the neighbour's
+priority being higher), so a vertex whose last lower neighbour is still open
+becomes a root. With this graph both rounds are dense (the first roots are
+379,128 vertices, the threshold 181,818), the finished count passes n after
+the second round (vertices removed and made roots are counted twice), and
+875,298 vertices are in the set. The port keeps the reference's behaviour.
+(With a threshold that keeps every subset sparse, the port and the C check
+agree too, and the set is valid.)
+
+Deviations:
+- The graph: the MaPLe harness reads `rmat-10M-symm-bin`; this port generates
+  `randSymmGraph` (as in `bfs`), at 4 million vertices for the time on one
+  thread, built in parallel in the program.
+- `Util.hash32` for `Util.hash` in the shuffle (its bucket and its Knuth swap),
+  with an unsigned `mod`; `log2_up` is computed on integers (`floor(log2(n -
+  1)) + 1`), not with `Math.log10`.
+- `Seq.tabulate (fn _ => false)`-style initial arrays (the set, `res`, a
+  dense subset's flags) are allocated as zeros, not tabulated in parallel; the
+  shuffle's input is tabulated (`parfor 5000`).
+- The verify's `bool_ok` flags are not materialized: one reduce (grain 5000)
+  ands `ok_f` over the vertices. The added `check` is taken in the reduce of
+  `num elements`.
+- `Concurrency.faaArray` (`faa.mpl.sml`) is `Array.atomic.add` of 4294967295.
+- The `parity check in` timing line is not printed.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`) takes 3.8 s, most of it the sort.
 
 ## Not ported
 
