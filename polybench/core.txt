@@ -4,3 +4,4 @@
 lu/main.bend
 floyd-warshall/main.bend
 seidel-2d/main.bend
+correlation/main.bend

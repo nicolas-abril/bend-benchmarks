@@ -14,6 +14,7 @@ four kernels of the quick set.
 | `lu` | `linear-algebra/solvers/lu` | N = 1000 | 40 / 120 / 400 / 2000 / 4000 | 0.83 s | 0.56 s |
 | `floyd-warshall` | `medley/floyd-warshall` | N = 1500 | 60 / 180 / 500 / 2800 / 5600 | 1.13 s | 1.06 s |
 | `seidel-2d` | `stencils/seidel-2d` | N = 1000, TSTEPS = 200 | 40x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 1.23 s | 1.11 s |
+| `correlation` | `datamining/correlation` | M = 1200, N = 1400 (LARGE) | 28x32 / 80x100 / 240x260 / 1200x1400 / 2600x3000 | 0.79 s | 0.83 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -114,3 +115,19 @@ Note: the initial grid is bilinear, which this stencil maps to itself up to
 rounding, and in F32 the grid stops changing between sweeps 50 and 100: the output
 is the same for any TSTEPS from 100 on, though every sweep is still computed
 (the run time grows with TSTEPS).
+
+## `correlation`
+
+The correlation matrix of N observations of M variables: the column means, the
+column standard deviations (`sqrt` of the mean squared deviation, replaced by 1
+where at most 0.1), the data centred and divided by `sqrt(N) * stddev`, then
+`corr[i][j]` = the sum over k of `data[k][i] * data[k][j]` above the diagonal,
+mirrored below it, with a unit diagonal. The data is `init_array`'s,
+`data[i][j] = (i * j) / M + i`. Size M = 1200, N = 1400: PolyBench's LARGE, its
+default.
+
+Deviations:
+- The sums that the C accumulates in `mean[j]`, `stddev[j]` and `corr[i][j]`
+  accumulate in a local from 0, in the same order, and are written once.
+- `sqrt(float_n)` is computed once rather than once per element; the same value.
+- Both sizes are multiplied by the number of command-line words.
