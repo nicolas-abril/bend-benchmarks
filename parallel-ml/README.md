@@ -43,6 +43,7 @@ programs that make the quick set.
 | `linefit-opt` | `linefit-opt/main.sml`, `LineFit.sml`, mpllib `SeqBasis.reduce` | 250,000,000 points | `-n 500000000` | 0.55 s | 0.21 s |
 | `high-frag` | `high-frag/main.sml` | 100 trees of 1,000,000 leaves | (not in `exp.json`; default) | 1.0 s | 0.25 s |
 | `tinykaboom` | `tinykaboom/TinyKaboom.sml`, `main.sml`, mpllib `SeqBasis` | 10 frames of 100 x 100 pixels | `-width 100 -height 100 -frames 10 -fps 1` | 0.79 s | 0.15 s |
+| `pure-msort` | `pure-msort/msort.sml`, mpllib `PureSeq` | 10,000,000 integers | (not in `exp.json`; default `-N 100000000`) | 1.3 s | 0.19 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -977,3 +978,30 @@ Deviations:
 - Sizes: the command-line words multiply the frame count.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.74 s.
+
+## `pure-msort`
+
+A purely functional mergesort of n = 10,000,000 integers, element i being
+`hash(i) mod n`, over mpllib's `PureSeq`: the input is `PureSeq.tabulate`d in
+parallel (grain 5000). A `PureSeq` is an immutable array slice: `take` and
+`drop` are views of one array, and every `merge` and `quicksort` allocates a new
+array. `sort` copies a sequence of at most 1024 elements into a new array and
+sorts it with mpllib's dual-pivot quicksort; a longer one has its halves sorted
+in parallel (`grain` 1024) and merged by `PureSeq.merge` into a new array:
+`writeMerge` merges serially below 5000 output elements, copies the right run
+with a parallel `foreach` (grain 5000) when the left one is empty, and otherwise
+places the middle element of the left run by `PureSeq.search` in the right run
+and merges both sides in parallel. Prints `N`, the `generating` line and
+`PureSeq.summarize 10` of the result, as `msort.sml` does.
+
+Deviations:
+- `Util.hash32` for `Util.hash64`; the elements are `U32`.
+- An added last line, `check`, a hash of the whole result (`h = h * 31 + x`).
+- The views are Bend arrays shared read-only through `Array.fork`, with their
+  bounds passed alongside; each new array is a Bend array of the next power of
+  two above its length.
+- Size: a tenth of `msort.sml`'s default of 100,000,000 (the harness does not
+  run `pure-msort`), so that one thread takes about a second.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the same input sorted
+by `qsort`) takes 0.99 s.

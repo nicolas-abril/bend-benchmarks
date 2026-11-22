@@ -1,0 +1,4 @@
+N 10000000
+generating 10000000 random integers
+result [0, 0, 1, 2, 2, 3, 4, 4, 5, ..., 9999999]
+check 1402647521
