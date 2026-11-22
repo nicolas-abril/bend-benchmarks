@@ -37,6 +37,7 @@ programs that make the quick set.
 | `raytracer` | `raytracer/main.sml` | the rgbbox scene at 1000 x 1000 pixels | `-n 1000 -m 1000` | 1.0 s | 0.20 s |
 | `integrate` | `integrate/main.sml`, `MkIntegrate.sml`, mpllib `DelayedSeq` | 1,000,000,000 intervals | (not in `exp.json`; default `-n 100000000`) | 0.55 s | 0.08 s |
 | `integrate-opt` | `integrate-opt/main.sml`, `Integrate.sml`, mpllib `SeqBasis.reduce` | 1,000,000,000 intervals | `-n 500000000` | 0.56 s | 0.09 s |
+| `grep-old` | `grep-old/Grep.sml`, `main.sml` | `EE` in 64,000,000 generated characters | (not in `exp.json`) | 0.78 s | 0.15 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -842,3 +843,24 @@ Size: n = 1,000,000,000, twice the harness's `-n 500000000` (`main.sml`
 defaults to 100,000,000), so that one thread takes half a second.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.56 s.
+
+## `grep-old`
+
+The older `grep`, which writes out the matching lines: `Grep.grep` on the same
+generated text of n = 64,000,000 characters and the pattern `EE`. The newline
+positions are `SeqBasis.filter 10000`; line i runs from just after the newline
+before it (or 0) to the newline after it (or n). A parallel
+`SeqBasis.tabulate 1000` flags the lines that contain the pattern (each searched
+for the first position where `checkMatch` holds), `SeqBasis.filter 4096`
+collects the flagged lines, `SeqBasis.scan 4096` places each line and a newline
+in the output, and a `parfor 1000` copies them there (each line's characters
+with `Seq.foreach`, sequential at these lengths). Prints `number of matched
+lines` and `length of output`, the lines `main.sml` prints with `--benchmark`.
+
+Deviations:
+- The generated text and the sequential line search of `grep` (above; here
+  `FindFirst.findFirstNondet` with `ff-grain` 1000).
+- An added last line, `check`, a hash of the output (`h = h * 31 + c`), which
+  `main.sml` prints without `--benchmark`.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.31 s.
