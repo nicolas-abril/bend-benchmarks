@@ -78,6 +78,7 @@ programs that make the quick set.
 | `skyline` | `skyline/Skyline.sml`, `CityGen.sml`, `main.sml` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
 | `dedup-entangled-fixed` | `dedup-entangled-fixed/NondetDedup.sml`, mpllib `SeqBasis.tabFilter` | 20,000,000 keys | (not in `exp.json`; default `-N 100000000`) | 0.64 s | 0.28 s |
 | `pure-skyline` | `pure-skyline/Skyline.sml`, `CityGen.sml`, mpllib `PureSeq` | a city of 2,000,000 buildings | (not in `exp.json`; default `-size 1000000`) | 1.0 s | 0.24 s |
+| `bfs-det-dedup` | `bfs-det-dedup/main.sml`, `DedupBFS.sml`, `Dedup.sml`, mpllib `CountingSort` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.55 s | 1.09 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -2028,6 +2029,58 @@ as `skyline`, and the same skyline.
 Deviations: those of `skyline`.
 
 Reference: C (`reference/c/main.c`, `skyline`'s check) takes 0.39 s.
+
+## `bfs-det-dedup`
+
+A deterministic breadth-first search from vertex 0 with `DedupBFS.bfs`: rounds
+of `topDown` until the frontier is empty. A round scans the frontier's degrees
+(`SeqBasis.scan 10000`), and `parVisitMany` (as in `bfs`: `OffsetSearch`
+splits down to 10,000 edges) writes every out-edge (v, u) of the frontier,
+without claiming anything; `Seq.filter` (`SeqBasis.filter 5000`) keeps the
+pairs whose u is unvisited, and `Dedup.dedup` keeps one pair per u: a
+`CountingSort.sort` of the pairs into buckets by a hash of u (blocks of the
+input counted and placed in parallel, the count matrix scanned, transposed and
+scanned again, `transposeBlocks` moving the blocks' buckets in parallel; one
+sequential counting sort when the input is small), then, per bucket in
+parallel (`bucketTree`), a linear-probing table (`serialHistogram`, a second
+hash) keeps the first pair of each u, its full slots are compacted in table
+order, and `indexApp` copies the buckets' pairs into the result in parallel.
+`Seq.map` (`tabulate 5000`) sets `parent[u] = v` for each kept pair and makes
+the next frontier. Nothing races, so the parents are the same on every run.
+Prints `num vertices`, `num edges`, `visited` and `max dist`, as `main.sml`
+does, and an added `check`.
+
+The graph is `randSymmGraph` at n = 4,000,000 and d = 10, as in `bfs`.
+
+Deviations:
+- The graph and its size: as in `bfs` (`main.sml` reads a graph file; the
+  benchmark is not in `exp.json`), built in parallel in the program.
+- `main.sml` runs `diropt` unless `--no-dir-opt` is given, and `DedupBFS`'s
+  `bottomUp` raises `Fail "not implemented yet"`, so a dense round would stop
+  the MaPLe program (this graph's eighth round is dense by its test); the port
+  runs as with `--no-dir-opt`: `topDown` rounds only, no parity check.
+- The hashes: MaPLe takes `Util.hash64_2` of u (64-bit), its high 32 bits for
+  the bucket and the whole word for the table slot. Here both come from
+  `Util.hash32` of u: its bits from 16 up for the bucket and its low bits for
+  the slot, so that the two stay independent. The hash decides the buckets and
+  the frontier's order, not which pair a vertex keeps (the first one in the
+  filtered order, as the counting sort is stable), so the parents are those
+  MaPLe computes.
+- A pair (v, u) is an index into two arrays, one of the v's and one of the u's
+  (MaPLe's `outNbrs` is an array of pairs): the filtered pairs, the counting
+  sort and the dedup move indices, and their keys read u through the index.
+- `bucketTree` keeps each bucket's distinct pairs in its own array and the
+  tree's subtree counts; here every bucket writes them into one array from the
+  bucket's start, its count into an array of counts, and `indexApp`'s offsets
+  are a scan of the counts (sequential: there are at most 2,048 buckets).
+  `CountingSort`'s bucket offsets are tabulated (`tabulate 5000`) as in MaPLe.
+- The added last line, `check`, and `max dist`'s encoding: as in `bfs`.
+- As in `bfs`, the search does not speed up with threads here (about 0.65 s on
+  one thread and 0.8 s on ten, the graph build the rest).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, the graph built with
+`qsort`; each round keeps the first pair of each unvisited u, which is what the
+dedup keeps) takes 3.6 s, most of it the sort.
 
 ## Not ported
 
