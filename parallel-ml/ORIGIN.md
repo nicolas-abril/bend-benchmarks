@@ -13,6 +13,8 @@ version `mpl/sml.pkg` pins; MIT, copyright MPL Developers; `LICENSES/mpllib-MIT`
 - `<name>/reference/c/main.c`: a second implementation of each benchmark, written
   for this repository from the SML (MIT, `LICENSES/this-repo-MIT`); `expected.txt`
   is its output.
+- `common/`: C headers the second implementations share, written for this
+  repository (MIT).
 - `<name>/main.bend`: the Bend ports, written for this repository (MIT); `README.md`
   lists every deviation from the MaPLe sources.
 - `README.md`, `core.txt` and the `expected.txt` files: written for this repository.

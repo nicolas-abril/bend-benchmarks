@@ -12,6 +12,7 @@ programs that make the quick set.
 | port | MaPLe source | size (no arguments) | harness size (`exp.json`) | Bend, 1 thread | Bend, default threads |
 |---|---|---|---|---:|---:|
 | `msort` | `msort/msort.sml`, mpllib `Mergesort` | 20,000,000 integers | `-N 20000000` | 1.9 s | 0.37 s |
+| `mcss` | `mcss/main.sml`, `MkMapReduceMCSS.sml` | 100,000,000 reals | `-n 500000000` (of `mcss-opt`) | 1.0 s | 0.12 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -35,6 +36,10 @@ output, and the Bend port prints the same. `reference/mpl/` holds the MaPLe
 benchmark's own sources and `../reference/mpllib/` the mpllib modules the ports
 follow, copied unchanged apart from a header.
 
+`common/` holds two headers the C checks share: `hash32.h` (mpllib's
+`Util.hash32`) and `f32show.h` (Bend's `F32.show`, so that a check prints a float
+as the port does).
+
 ## Deviations shared by every port
 
 - Bend has no 64-bit integer, so the inputs that MaPLe draws from
@@ -42,6 +47,11 @@ follow, copied unchanged apart from a header.
   64-bit `int`) are drawn from `Util.hash32`, the 32-bit hash mpllib itself uses
   for `Util.hash` when `int` is 32 bits, and reduced with an unsigned `mod`.
   Integers are `U32` where they cannot go negative.
+- Bend's only float is `F32`: MaPLe's `real` (64-bit) is `F32`, and the C checks
+  compute in `float` with `-ffp-contract=off`, in the port's order, so that they
+  print the port's exact numbers. A real is printed as Bend's `F32.show` prints
+  it (the fewest digits that read back as the same float), not as SML's
+  `Real.toString`.
 - Sizes come from the command line as above; the MaPLe programs read `-N` style
   options.
 - MaPLe's arrays are shared by both sides of a fork, each side writing its own
@@ -83,3 +93,24 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 1.05 s at this
 size.
+
+## `mcss`
+
+The maximum contiguous subsequence sum of n = 100,000,000 reals, element i being
+`(hash(i) mod 1000 - 500) / 500.0`, by `main.sml`'s `MkMapReduceMCSS(DelayedSeq)`:
+the input is tabulated in parallel, then one parallel reduce maps each element to
+a summary (best prefix, best suffix, best segment, total) and combines summaries
+with the associative `combine`. `DelayedSeq.reduce` is `SeqBasis.reduce 5000`: the
+range is cut into blocks of 5000, each folded left from the identity, and the
+blocks are combined up a fork tree that splits at the middle block. Prints
+`result` and the best segment's sum.
+
+Deviations:
+- `Util.hash32` for `Util.hash` (64-bit on MaPLe), with an unsigned `mod`
+  (`mcss-opt` too reduces its hash unsigned).
+- `F32` for `real`: the sum is a float sum in the same tree, so it is not
+  MaPLe's double result; printed by `F32.show`.
+- Size: `main.sml`'s default, 100,000,000. The MaPLe harness runs `mcss-opt`
+  (the same reduce over `SeqBasis.reduce` directly) at 500,000,000.
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.23 s.
