@@ -35,6 +35,7 @@ four kernels of the quick set.
 | `trisolv` | `linear-algebra/solvers/trisolv` | N = 8000 | 40 / 120 / 400 / 2000 / 4000 | 0.05 s | 0.04 s |
 | `gramschmidt` | `linear-algebra/solvers/gramschmidt` | M, N = 1000, 1200 (LARGE) | 20x30 / 60x80 / 200x240 / 1000x1200 / 2000x2600 | 0.77 s | 0.91 s |
 | `jacobi-1d` | `stencils/jacobi-1d` | N = 40000, TSTEPS = 40000 | 30x20 / 120x40 / 400x100 / 2000x500 / 4000x1000 | 0.85 s | 0.26 s |
+| `jacobi-2d` | `stencils/jacobi-2d` | N = 1300, TSTEPS = 500 (LARGE) | 30x20 / 90x40 / 250x100 / 1300x500 / 2800x1000 | 0.93 s | 0.25 s |
 
 Times: one M4, the Bend program at one thread (`+RTS --threads 1 --gpu off`; the
 ports are sequential, as PolyBench is, so the default thread count gives the same
@@ -422,4 +423,16 @@ Deviations:
   the unchanged kernel prints a different hash.
 - A sweep carries the three-point window in locals and reads one new point per
   cell; the values read are the same.
+- Both sizes are multiplied by the number of command-line words.
+
+## `jacobi-2d`
+
+The 2-D Jacobi 5-point stencil over two grids: `B[i][j] = 0.2 * (A[i][j] +
+A[i][j-1] + A[i][j+1] + A[i+1][j] + A[i-1][j])` for the inner points, summed in
+that order, then A from B the same way, TSTEPS times, on `init_array`'s data.
+Size N = 1300, TSTEPS = 500: PolyBench's LARGE, its default.
+
+Deviations:
+- A sweep carries a row's centre and left points in locals and reads three new
+  points per cell; the values read are the same.
 - Both sizes are multiplied by the number of command-line words.
