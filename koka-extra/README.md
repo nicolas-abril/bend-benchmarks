@@ -447,3 +447,32 @@ Deviations:
 Expected output: as `msort` (the `qsort` total; the sorted-list checksum of
 a variant of the port is 2251650523 at 100,000 and 1373813705 at 1000, on
 the interpreter too, as Python's `sorted` gives).
+
+## qsort-fip (not in core)
+
+`test/fip/src/qsort/qsort-fip.kk`, the FP^2 paper's fully-in-place quicksort.
+No version in another language.
+
+`qsort`'s algorithm without the call stack: what remains to sort is an
+explicit list (`Sublist` of a run still to sort, `Singleton` of a pivot in
+place, `End`); a partition step walks the input marking each element low or
+high on an accumulator (`MkLo`/`MkHi`), then `split-app1`/`split-app2` turn
+that into the low list (sorted next) and the high run (pushed with the pivot).
+Runs are of at least two elements (`SCons`/`STuple`), and a run of two is
+put in order directly. Same input and driver as `qsort`.
+
+Size: n = 100,000, 100 sorts, the paper's size. Prints `total: -1490400`.
+Bend, one thread: 2.0 s (8 MB).
+
+Deviations:
+- Koka's `unit2`/`pad` arguments are left out (they give the reuse
+  analysis cells of the right size), Koka's `maybe2` is Base's `Maybe`,
+  `Done` is `Fin`, and the returned pair is a `Split`.
+- The guards (`x < p`, `a <= b`) are helpers taking the test as their first
+  parameter; with them the recursion is mutual and those functions are
+  `@unsafe` (Koka marks `quicksort-go`, `quicksort-app` and the splits
+  `div` or checks them as fip).
+
+Expected output: as `msort` (the `qsort` total; the sorted-list checksum of a
+variant of the port is 2251650523 at 100,000 and 1373813705 at 1000, on the
+interpreter too, as Python's `sorted` gives).
