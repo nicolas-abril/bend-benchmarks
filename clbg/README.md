@@ -366,3 +366,42 @@ Expected output: `mandelbrot-f32.c` (`cc -O3 -ffp-contract=off`) piped through
 `200_out`'s size at 200 (the port's hash at 200, `1624217099`, is the f32
 program's; the double C and OCaml references print the archive's `200_out`
 exactly).
+
+## n-body (not in core)
+
+Follows `nbody.gcc` (C, by Christoph Bauer); `reference/` also has
+`nbody.ocaml` (OCaml) and `nbody-f32.c`, the C program in `float`, written
+for this repository as the check of the port's arithmetic. Not in
+`core.txt`: `bend-runtime/nbody` is the same kind of work.
+
+The sun and the four Jovian planets: offset the sun's momentum, print the
+total energy, advance N steps of dt = 0.01 (for every pair i < j, update both
+velocities from the distance; then move every body), print the energy again.
+
+Size: N = 5,000,000 steps (the Benchmarks Game runs 50,000,000). Prints
+`-0.1691` twice. Bend, one thread: 0.64 s; the C reference: 0.17 s.
+
+Deviations:
+- F32 instead of double, and so a smaller N and fewer decimals. The F32
+  trajectory drifts from the double one: the final energy is -0.169065177
+  in F32 against -0.169083134 in double at 5,000,000 steps; they agree to
+  five decimals only up to about 1,000,000 steps (0.13 s here) and to four
+  at 5,000,000. The port prints four decimals (the reference nine). The
+  initial state is the reference's, computed in double and rounded to F32
+  once (the literals in `init`; negative ones are `F32.neg` of a literal).
+- The bodies are a list (`Bodies`), not an array of structs: the pair loop
+  takes each body off the front, runs it against every body after it in
+  order (both velocities change, so the updated bodies after it are
+  collected and put back in order), and goes on with the next; the order of
+  every floating-point operation is the reference's. The outer loop counts
+  down a fuel of 5 bodies.
+- `show` prints four decimals of the F32 value, rounded half up, by scaling
+  (Bend's `F32.show` prints the shortest decimal that reads back).
+
+Expected output: the double C reference prints -0.169075164 and -0.169083134
+at 5,000,000 (the OCaml reference too, and both print the archive's
+`1000_out` at 1000); to four decimals, `-0.1691` and `-0.1691`. A variant of
+the port printing its F32 values with `F32.show` prints -0.16907512 and
+-0.16906518, the values `nbody-f32.c` prints as -0.169075117 and
+-0.169065177 (at 1000 steps: -0.16908653 and -0.169086531, compiled and on
+the interpreter).
