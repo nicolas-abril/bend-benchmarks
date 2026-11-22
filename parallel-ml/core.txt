@@ -4,3 +4,4 @@ tokens/main.bend
 quickhull/main.bend
 nearest-nbrs/main.bend
 triangle-count/main.bend
+seam-carve/main.bend

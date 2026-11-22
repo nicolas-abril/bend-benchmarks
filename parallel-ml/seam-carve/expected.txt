@@ -1,0 +1,4 @@
+num-seams 100
+block-width 80
+width 2558 height 593
+check 3762141379

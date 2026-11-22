@@ -17,6 +17,7 @@ programs that make the quick set.
 | `quickhull` | `quickhull/main.sml`, `MkQuickhull.sml` | 20,000,000 points in a disc | `uniform-circle-20M` | 1.1 s | 0.19 s |
 | `nearest-nbrs` | `nearest-nbrs/main.sml`, mpllib `NearestNeighbors` | 2,000,000 points in a square | `uniform-circle-1M` | 0.8 s | 0.3 s |
 | `triangle-count` | `triangle-count/TriangleCount.sml` | `randSymmGraph` of 1,000,000 vertices, degree 10 | `rmat-1M-symm-bin` | 0.9 s | 0.2 s |
+| `seam-carve` | `seam-carve/SC.sml` | 100 seams of a generated 2658 x 593 image | `pano.ppm` (2658 x 593), `-num-seams 100` | 1.1 s | 0.3 s |
 
 Times are wall-clock seconds on an M4 (10 cores), `+RTS --gpu off`.
 
@@ -261,3 +262,32 @@ Deviations:
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`, building the graph
 with `qsort` as `randSymmGraph` does) takes 1.2 s, most of it the sort.
+
+## `seam-carve`
+
+Removes 100 vertical seams from a 2658 x 593 image with `SC.removeSeams`, as the
+harness runs it on `pano.ppm` (whose size this is). For each seam: the energy of
+every pixel is tabulated in parallel (grain 4000): the root of the summed squared
+colour differences (channels scaled to [0, 1]) to the pixel on the right and the
+one below, +inf in the last column and 0 in the last row. The least seam energies
+`M(i, j) = E(i, j) + min(M(i-1, j), M(i-1, j-1), M(i-1, j+1))` (row 0 is 0, +inf
+off the sides) are filled by `triangularBlockedAllMinSeams`, the version `SC.sml`
+uses: strips of 41 rows, each filled by the 80-wide upper triangles in parallel
+(`parfor 1`), then by the lower triangles between them in parallel, each
+triangle row by row. The seam ends at the least `M` of the last row (a parallel
+reduce, grain 1000, ties to the left) and is traced up sequentially
+(`computeSeamBackwards`); `carve` tabulates the image without it in parallel
+(grain 4000). Prints `num-seams` and `block-width`, as `main.sml` and `SC.sml`
+do.
+
+Deviations:
+- The image is generated: pixel k is the low 24 bits of `hash32(k)`, read as red,
+  green and blue bytes, a 2658 x 593 noise image; the harness reads
+  `pano.ppm`, a photograph of that size (not copied here).
+- `real` is `F32`; a pixel is one `U32` holding its three bytes.
+- Added last lines: the carved image's size and a hash of its pixels
+  (`h = h * 31 + pixel`, row by row), since `main.sml` prints the result only
+  to a file (`-output`).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`, with `SC.sml`'s
+row-wise DP, which gives the same values) takes 0.85 s.
