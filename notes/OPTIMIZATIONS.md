@@ -2856,3 +2856,55 @@ on changed programs, +5% on app_slash_boss_3d. Lane equal to integration on
 1,107 tests; poison 0 live words on 65 of 67 changed (two behave the same on
 integration); Metal on 3 changed `!` tests; 5 of 7 wrong versions caught.
 Subsumes #2030; #2162 stays (constants).
+
+## 40. Integration regressions fixed at their drafts (2026-11-23)
+
+Final `opt/integration` 1bae0165 vs main on 244 programs (30 set apart: the 28
+#2180 harness hoists, rbtree-ck(-unsafe)): 174 faster, 35 level, 4 slower in
+instructions only (cycles level), 1 mixed (respelled/mutual, placement); all
+print `expected.txt`. Raw: nicolas-abril/bend-eqsat `results/regressions-244/`
+(428d512), and `~/Software/bend-opt-results/`.
+
+- #2149 (72ce6fbb): the mask-free copy's `&&` chain made clang treat it as cold
+  (spin_dist not inlined, no vectorisation): one `&` test, entered only when the
+  countdown allows 16 steps. seam-carve-index 41.3G -> 24.6G on its own (base 26.2G).
+- #2207 (7f9912be, 7309889f): keep loop out of line in `blk_keeps`; a sunk array
+  goes `rfc_last` -> `term_drop` directly. fannkuch 38.37G -> 36.57G (main 36.57G).
+- #2175 (63cef397): correctness bug in `acc_def` (acc put before a body whose
+  types name params by level; eta params all named `x`), which made `facts_hot`
+  mark every type hot: delaunay 306 `rfc_seal` sites (main 36), raytracer
+  sealed every field. Fixed; raytracer equal to main again.
+- #2177 (7beca704): the answer of a call-site test goes to `wb_r` words, not
+  `r0` (clang built a select before every miss). pascal-par cycles below base,
+  instructions +7% (the `n==0` arm calls spins, still left out of the test).
+- Left: josephus, factorial, seidel-2d (+14-22% instructions, cycles level:
+  #2188's show loops inlined after the hot loop, and LSR on a visible multiple
+  of 8; an opaque barrier restores main's loops); respelled/mutual layout.
+
+All four PR descriptions carry a 2026-11-23 line. Re-merged into integration,
+trmc (#2227, 10e538e9), integration-observe (52dc829a), closure-elim (#2228,
+d597ab34); lane statuses unchanged on every branch, poison results equal to the
+old heads.
+
+## 41. Parallel scaling and array loops (2026-11-23, in progress)
+
+Parallel: `opt/par-exit-seq` 0ce9272b (one line): `FID_EXIT`'s direct path kept
+the drain's `seq` bit, so the heap continuation after a drain task (and all
+later ones) ran forks inline on one thread. At 10 threads: BFS family 0.46-0.60x,
+delaunay 3180 -> 935 ms (main 1025), forked-split delaunay 0.27x. `opt/par-split`
+1e100285: lazy task creation (a sequential two-call fork notes its frame; idle
+hunters make the owner split its oldest note); unbalanced micro 0.37x (7.8x
+scaling), costs +32% cycles at 1 thread on a fork-every-level micro, msort /
+seam-carve / triangle-count +3-5% at 10 threads. Not the scheduler: primes
+(memory traffic on a 400 MB array), round-based wake-up latency, count-cell
+contention on `Array.fork` (bound 1,246 -> 10 ms, no sound general rule).
+Results on fork branch `bench/par-split`.
+
+Arrays: draft #2233 (`opt/array-lanes` 70588988): on integration most PolyBench
+kernels are at or below C (the gap on main was the index masks, removed by
+#2137/#2149). Built: bounds for strided and downward counters; lanes over one
+read-only array (extends #2154). correlation 0.33x, covariance 0.32x, cholesky
+0.40x, lu 0.57x, ludcmp 0.59x, durbin 0.73x vs integration; syrk +22% cycles at
+-10% instructions (unexplained; being fixed). Reverted: bounds through
+flat-cycle steps (ocaml-lu-decomp 0.33x but ocaml-nbody-imm 2.25x, linearrec
+1.6x: an unmasked accumulator moves between integer and float registers).
