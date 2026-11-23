@@ -141,6 +141,15 @@ before drawing conclusions from a ratio to a reference:
 
 ## Measuring
 
+On a shared machine, run every heavy command (a bun emit, a C build, a benchmark
+run) through `tools/heavy.sh SECONDS [MEGABYTES] -- command...`: it takes a lock
+so that one heavy command runs at a time, waits until enough memory is free, and
+caps the run's time and resident memory (default 4096 MB; it needs
+`supgen-bend/limit`). Emitting the larger programs with bun takes 4-7 GB unless
+`BUN_JSC_forceRAMSize=3000000000` is set (same output, about 3.7-4.9 GB on
+`perceus/deriv`).
+
+
 Lessons from the bend2 optimisation work: trust instructions retired over cycles
 on a loaded machine; a cycles change at equal instructions needs a placement sweep
 (shift the hot code over 16 positions in 4-byte steps) before it is believed, since
