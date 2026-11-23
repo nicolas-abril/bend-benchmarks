@@ -2917,3 +2917,13 @@ word restores it; mechanism in the core not identified). Costs syr2k's 0.79x.
 covariance 0.32x, cholesky 0.42x, lu/ludcmp 0.50x, durbin 0.72x cycles. The lane
 kernels run 1.30-1.44x the instructions in half the cycles (lane state stepped
 through memory); kept, since the rule is about time. comp.ts +2,975.
+
+Update (parallel): drafts #2253 (exit fix, 0ce9272b, on integration) and #2255
+(lazy splits, 6938a7d6, on #2253). Splitting is limited to once per 20 µs per
+thread (tree-bitonic at 10 threads was 1.85x: 3.3M splits of tiny frames; now
+1,315 vs 1,292 ms). All 244 print expected at 1 and 10 threads; lane, poison
+(117 forking tests), Metal (53 `!` tests) equal to integration. 10-thread wall
+geomean: exit/integ 0.978, sp/exit 0.980. Costs: exit fix delaunay-animation
++6.8%, tree-bitonic +3.4% (10 threads); lazy splits at 1 thread osprey fib-par
++6.5%, atax +5.1%, pascal-par +4.3%, bicg +3.9%, seam-carve +5%, fork-every-level
+micro +31%. Results: fork branch bench/par-split d54f9e48.
