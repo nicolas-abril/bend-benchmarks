@@ -2908,3 +2908,12 @@ read-only array (extends #2154). correlation 0.33x, covariance 0.32x, cholesky
 -10% instructions (unexplained; being fixed). Reverted: bounds through
 flat-cycle steps (ocaml-lu-decomp 0.33x but ocaml-nbody-imm 2.25x, linearrec
 1.6x: an unmasked accumulator moves between integer and float registers).
+
+Update (#2233 at 1d4901b2): syrk fixed by keeping every word-stride access
+masked in a loop that writes (the unmasked strided miss-prone read beside a
+row read-modify-write runs 1.2x the cycles; an `and` with an opaque all-ones
+word restores it; mechanism in the core not identified). Costs syr2k's 0.79x.
+39 changed programs: none slower beyond 2% after sweeps; correlation 0.31x,
+covariance 0.32x, cholesky 0.42x, lu/ludcmp 0.50x, durbin 0.72x cycles. The lane
+kernels run 1.30-1.44x the instructions in half the cycles (lane state stepped
+through memory); kept, since the rule is about time. comp.ts +2,975.
