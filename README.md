@@ -7,10 +7,12 @@ Yet, kostya/benchmarks, the Computer Language Benchmarks Game, MaPLe's parallel
 ML suite and PolyBench/C. 230 Bend programs; each builds with current bend2 and
 prints its expected output (last checked on bendlang/bend main 0e2f38f7,
 2026-11-22: 230 of 230 at one thread, about 6 minutes of run time on an M4).
+`closures/` (2026-11-23) adds 14 programs that pass lambdas to defs, kept out of
+the 230 the other notes count: 9 closure spellings and 5 helper-def spellings.
 
-`run.py` runs a core set of 76 by default: one program per kind of work, so that
+`run.py` runs a core set of 76 (81 with `closures/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
-which programs are core and why the others are left out; `--set all` runs all 230.
+which programs are core and why the others are left out; `--set all` runs all 244.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -30,6 +32,7 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 | `parallel-ml/` | MaPLe's parallel ML suite: 81 of its 87 benchmarks (sorting, geometry, graphs, text, numerics, audio and image) | 8 / 81 | the MaPLe sources and mpllib; a sequential C version of each, which made `expected.txt` | MPLLang/parallel-ml-bench and mpllib, MIT |
 | `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
 | `respelled/` | programs from the suites above written the way current Bend reads best: `queens` (3 versions), `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 0 / 10 | the program they respell | the bend2 optimisation work |
+| `closures/` | programs that pass lambdas to defs: the closure spellings of parallel-ml's palindrome, wc and delaunay-animation, and six written for the suite (bind chains, a lambda through two defs, a continuation a recursion passes on, Base's searches, a parallel loop with a lambda body, and a closure-free control), each but the control with a helper-def spelling | 5 / 14 (9 closure spellings, 5 `helpers.bend`) | the helper-def spellings | parallel-ml ports (MIT); the rest this repository, MIT |
 | `tools/` | `run.py` (build, run and check), `import.py` (how the first four suites were imported) | | | this repository, MIT |
 
 Each suite's `ORIGIN.md` gives the exact upstream commit and licence of every file,

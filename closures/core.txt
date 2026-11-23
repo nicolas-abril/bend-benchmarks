@@ -1,0 +1,9 @@
+# One closure program per kind of call: a continuation through pair.go in a
+# parallel port, a chain of binds, a lambda through two defs, a continuation a
+# recursion passes on, Base's own searches. The rest repeat these shapes, are
+# helper-def spellings, or (mapfold) build no closure.
+palindrome/main.bend
+pipeline/main.bend
+twolevel/main.bend
+cps/main.bend
+search/main.bend
