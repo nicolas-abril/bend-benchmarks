@@ -2820,3 +2820,39 @@ words at 1 and 8 threads; Metal on the 52 changed `!` tests; JS unchanged; new
 tests tmc_dest, tmc_dest_shared, acc_monoids (+ #1810's three); 8 of 10 wrong
 versions caught (the two missed are #1810's inherited guards). Replaces #2175
 and #1810. Next: closure elimination.
+
+## 39. Closure elimination (2026-11-23)
+
+Draft bendlang/bend#2228, branch `opt/closure-elim` (91f2ce71, stacked on
+`opt/integration` bae64757; own commits `bae64757..91f2ce71`); results on fork
+branch `bench/closure-elim` (9fde286b). comp.ts 91,192 ttok (+3,817).
+
+#2030 / `opt/closure-specialization` (5d04e455) inlined lambda-passing calls into
+non-recursive defs at source level; stalled on the cap and on conflicts with
+integration (`term_any`, `file_book`, removed `term_map`).
+
+Built: a C-only pre-pass before `file_book`; a call passing a source lambda to a
+def `k` calls `k~cN`, which takes the captures first (type-only ones erased),
+fills the type arguments, and reduces the lambda where `k` applied it; a copy
+reaching `k` again with the same lambda calls itself (a recursion passing its
+lambda unchanged is one loop). Limits: one copy per def and lambda, 64 per def,
+16,384 terms of copies per def, no def over 4,096 terms; a lambda no smaller
+than the copy's own stays a closure. Fixes on the way: cell numbering shift in
+copies (U32 read as a box in delaunay-animation's LZW), `emit_args`' lend path
+lends only a box. Not built inside #2162's unfolder (emit-time, fuelled, refuses
+forking residues; most real lambdas are fork-join continuations).
+
+New suite `closures/` in bend-benchmarks (8056c4b, 14 programs). Instructions,
+integration -> this -> helper-def spelling: palindrome 81.6G -> 2.31G -> 3.53G,
+wc 60.8G -> 3.60G -> 3.25G, delaunay-animation 114.0G -> 19.95G -> 21.40G,
+pipeline 10.24G -> 0.68G -> 0.68G, twolevel 11.48G -> 1.19G -> 1.18G, search
+8.84G -> 1.80G -> 1.83G, pfor 22.4G -> 1.24G -> 1.20G, cps 5.56G -> 4.80G ->
+4.35G (the copy carries the captured start through every step).
+
+On the 230: C changes in 44 (all parallel-ml), palindrome -34.8% ins / -19.8%
+cyc, delaunay -27.2% / -13.0%, delaunay-animation -6.8% / -4.8%; no loss
+after 16-position sweeps on 11 programs. C size -12.5% over the 44; emit +19%
+on changed programs, +5% on app_slash_boss_3d. Lane equal to integration on
+1,107 tests; poison 0 live words on 65 of 67 changed (two behave the same on
+integration); Metal on 3 changed `!` tests; 5 of 7 wrong versions caught.
+Subsumes #2030; #2162 stays (constants).
