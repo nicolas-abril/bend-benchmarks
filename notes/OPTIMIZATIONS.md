@@ -2752,3 +2752,43 @@ live words at 1 and 8 threads; gameoflife on Metal; a new test
 would overflow a Nat if its fold ran early); wrong versions caught, or
 refused by `def_check`. One bug found on the way: both rules took the
 same flow (two repo tests printed wrong values); fixed.
+
+## 37. Dead values and observation on the 230-program set (2026-11-23)
+
+Measured on nicolas-abril/bend-benchmarks (230 programs, 10 suites) against
+main 0e2f38f7; raw results in nicolas-abril/bend-eqsat `results/observe-230/`
+(ecb289d). New branch `opt/integration-observe` (14dc96ad) = integration +
+observe-general; one textual conflict, no interaction bug; native lane equal to
+integration's on all 1,103 tests, the 82 changed tests 0 live words at 1 and 8
+threads. All 506 builds print `expected.txt` (5 runs at 1 thread, 10 threads for
+the parallel ports).
+
+Set apart: rbtree-ck(-unsafe) and awfy/storage (values nobody reads); 28
+programs where #2180's `~fix` copy hoists the harness's repeated call (all 14
+awfy, 9 koka-extra, 5 binarytrees ports) so integration runs one iteration;
+and observe's stored fold + `Node{x,x}` collapses the binarytrees ports
+(clbg -99.4% instructions): the benchmark no longer builds trees.
+
+| variant | C changes | faster | slower | level |
+|---|---|---|---|---|
+| #2223 | 6 | 1 (queens -5.4% ins, -15% cyc) | 0 | 3 |
+| observe | 23 | 3 (queens, osprey/respelled exprtree) | 1 (linefit-opt +1.8%, layout) | 14 |
+| integration | 230 | 161 | 11 | 28 |
+| integration+observe vs integration | 23 | 3 | 2 (linefit, layout) | 13 |
+
+observe over #2223 on the new suites: exprtree only (respelled -29.6% ins,
+-24.3% cyc on main; -23.4% / -20.4% on integration). Cost: deriv's emit 5 s to
+14 s and +1.6 GB bun memory (integration+observe 7.0 GB, over the 6 GB cap
+without `BUN_JSC_forceRAMSize`).
+
+Integration's own losses, by merge step: seam-carve-index +57% ins / +71% cyc
+(#2149), fannkuch-redux +9.8% / +8.6% (#2149, #2207), osprey/pascal par +14.7% /
++8.4% (#2177), josephus +21.7% ins (#2173 form, #2188), seidel-2d +13.7% ins
+(#2188), respelled/factorial +14.1% ins (#2188), raytracer +5.5% cyc (#2175),
+wordfreq par +6% (start-up bound).
+
+General rewrites survey (branch `bench/general-rewrites` 4a28c942): families
+and counts over the 230; first candidate tail recursion modulo context (126
+sites / 39 programs, 57 under shared constructors #1810 refuses), replacing
+#2175 and #1810; second, closure elimination as #2162's unfolder on known
+lambdas (absorbs #2030).
