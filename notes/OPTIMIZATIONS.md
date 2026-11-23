@@ -2792,3 +2792,31 @@ and counts over the 230; first candidate tail recursion modulo context (126
 sites / 39 programs, 57 under shared constructors #1810 refuses), replacing
 #2175 and #1810; second, closure elimination as #2162's unfolder on known
 lambdas (absorbs #2030).
+
+## 38. Tail recursion modulo context (2026-11-23)
+
+Draft bendlang/bend#2227, branch `opt/trmc` (6d4c03e8, on `opt/integration`;
+its own work is `bae64757..6d4c03e8`); measurements on nicolas-abril/bend
+`bench/general-rewrites` (2932dc82). comp.ts 88,949 ttok (+1,574 over integration).
+
+Bounds first (instructions, integration): closures in palindrome 81.1G vs 3.53G
+for helper defs (23x); affine context on symreg `eval` +13% (a loss: #2177
+already handles it, not built); #1810 alone rbtree -11.8%, json -4.8%, lexer
+-2.4%, nothing on msort/qsort (shared lists refused).
+
+Built: constructor context = #1810's `Dst~put` destination frames ported onto
+integration, extended to shared constructors (hole bit 63, the store seals with
+`rfc_seal`), one frame for a chain of holes, packed-word slots (#2218), no
+#1810 fork form; operator context = #2175's `acc_def` over U32 add/mul/xor/and/or
+and Bool or/xor (not Nat.mul, not F32, not mixed operators).
+
+On the 230 (vs integration, set-apart programs excluded): holes fire in 36
+programs, new accumulators in 4; swept wins cfold -27% ins / -46% cyc,
+pidigits -3.6% / -29%, rbtree -16% / -11%, kostya/primes -11% / -15%,
+finger-tree -11% / -15%, rbtree-del -12% / -13%, clbg n-body -7.6% / -8.5%; no
+loss beyond +1.5% instructions on few-ms kernels; cycle "losses" overlapped
+under sweeps. Checks: 977 changed tests equal on output, exit code and live
+words at 1 and 8 threads; Metal on the 52 changed `!` tests; JS unchanged; new
+tests tmc_dest, tmc_dest_shared, acc_monoids (+ #1810's three); 8 of 10 wrong
+versions caught (the two missed are #1810's inherited guards). Replaces #2175
+and #1810. Next: closure elimination.
