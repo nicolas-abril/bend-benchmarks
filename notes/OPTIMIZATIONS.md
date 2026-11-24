@@ -2982,3 +2982,39 @@ gets smaller at the flip); two-level switch, one-segment-per-SIMD-group and
 size optimisation keep the same pattern; no disassembler or counters
 available for AGX here. Treat single-program GPU changes of a few percent as
 within code-shape noise. No PR.
+
+## 44. Bend vs Koru on the Osprey kernels: causes of the gap (2026-11-24)
+
+Local (M4) board, koru e4198895, Bend opt/integration 09d002f4, hyperfine:
+sequential Bend/Koru geomean 1.09 on the 16 sound kernels (1.24 on all 21);
+parallel ports 1.03 on the 10 both have. Results and scripts:
+~/Software/bend-opt-results/koru/ and koru-gap/{seq,par}/.
+
+Parallel (gcdsum, nestedloop, coprime ~1.7-1.9x behind Koru-par): scheduling
+and port grain only. The bend-par ports split depth 3 (8 leaves); main grows
+to 2 rows, each grow thread runs a whole leaf depth-first before its 1 ms
+deadline, the drain runs the other 6 on 6 threads: at most 6 of 10 busy, two
+leaves deep (Bend at 4 threads = at 10). Koru: [parallel]for = 10 static chunks
+on std.Thread.Pool, no stealing. Depth 7 ports: Bend beats Koru on gcdsum 12.1
+vs 13.0, nestedloop 6.6 vs 7.2, coprime 11.0 vs 12.5; 1.05-1.29x on collatz,
+digitsum, isqrt, primes. Runtime bound (skip grow, poll fk_poll every 4096
+spin steps, newest frame splittable in a spin): gcdsum 23.7 -> 14.2; the
+per-step counter costs 5-19% at 1 thread (needs a timer flag). Compiler
+option: compile `go(n, i, acc)` with an associative acc as a halvable range.
+
+Sequential: start-up +0.18 ms (per-lane allocator tables for 128 lanes, 8 GB
+heap and 2 GB stack maps, 4 GB fork list, event pipe, printing via the IO
+loop). ackermann 23.4 vs 17.3: one extra taken branch per return (ack_k1
+jumps to ack, which tests m == 0 again); ack_k1 answering m == 0 itself gives
+17.7 (widen #2177 to a continuation's tail call into its own def). Koru (and
+Bend) beat C 6.5x/4.9x because deep native recursion overflows the return
+predictor (2.5 ns/call past depth 64 vs 0.3 with an explicit stack).
+digitsum: the accumulator's 2^48 test alone (testing at loop exit: 6.24 ->
+4.71, C 4.52). collatz: the 3n+1 test keeps even/odd a branch (no tests 8.80,
+acc test sunk 11.5; 3n+1 has no static bound). isqrt: the port computes the
+Newton step twice and the Nat tests block clang's merge (both fixed 8.47 vs
+Koru 8.73; range analysis, §24). textstats: String as a linked list, three
+walks with mispredicted exits; fused walk 1.98, folding pure Base calls on
+static literals 1.19 (Koru 1.40). exprtree: 30-step mulmod (native 2.99) and
+Koru's arena (no allocation). factorial/powmod with a native 64-bit mulmod
+26.2/20.6 ms (Koru 30.8/20.6); pascal respelled 24.7 (Koru 25.2).
