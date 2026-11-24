@@ -11,7 +11,8 @@
 #                   core.txt counts whole. --set all runs every program.
 #   --list          print the selected programs and exit.
 #   BEND2_CHECKOUT  a checkout of bendlang/bend (or a fork); bend2/main.ts is used.
-#   --threads N     runtime threads (default 1); --gpu on|off (default off).
+#   --threads N     runtime threads (default 1); --gpu on|off (default off). On macOS
+#                   --gpu on builds the Metal lane (-DBEND_METAL=1, Objective-C, Metal).
 #   --time          also report instructions retired, cycles and peak memory
 #                   (macOS /usr/bin/time -l).
 #   --record        write expected.txt from the output where it is missing.
@@ -91,7 +92,12 @@ def main():
             print(f"{status:10} {rel}  {(r.stdout + r.stderr).strip().splitlines()[-1:] }")
             tally[status] = tally.get(status, 0) + 1
             continue
-        r = subprocess.run(a.cc.split() + [stem + ".c", "-o", stem, "-lpthread", "-lm"], capture_output=True, text=True)
+        cc = a.cc.split() + [stem + ".c", "-o", stem, "-lpthread", "-lm"]
+        if a.gpu == "on" and sys.platform == "darwin":
+            # the Metal lane is only built with BEND_METAL (the perf gate's build line)
+            cc = a.cc.split() + ["-DBEND_METAL=1", "-x", "objective-c", "-fobjc-arc", stem + ".c",
+                                 "-o", stem, "-lpthread", "-lm", "-framework", "Metal", "-framework", "Foundation"]
+        r = subprocess.run(cc, capture_output=True, text=True)
         if r.returncode != 0:
             status = "BUILD-FAIL"
             print(f"{status:10} {rel}  cc: {r.stderr.strip().splitlines()[-1:]}")
