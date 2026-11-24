@@ -2956,3 +2956,29 @@ frame-id store), not yet built.
 
 tools/run.py --gpu on now builds the Metal lane on macOS (it built without
 BEND_METAL before). The histogram-GPU cell builds and runs on this Mac.
+
+## 43. GPU fix for #2177; integration includes the newer drafts (2026-11-24)
+
+#2177 (`opt/call-site-returns` 4a9436ea): on the device a call's frame is
+pushed at the call again (the moved push and the `//base` id store are
+host-only); host C byte-identical after `unifdef -DDEVICE=0` on all tests and
+244 programs. GPU: queens r3 1.993 -> 1.626 s, r2 0.96, runtime queens 0.95,
+the rest level.
+
+`opt/integration` 09d002f4 = main 3d5bf43d (#2288) + the earlier drafts + the
+#2177 fix + #2227, #2228, #2233, #2253, #2255 (conflicts only #2255 x #2227 in
+`emit_fork` and the segment/macro tables, kept both ways). Lane 1,123 tests no
+status change; poison on 1,000 changed tests unchanged; 244 programs at 1 and
+10 threads and the GPU programs and bang tests correct. No interaction
+regression in instructions at 1 thread (all >3% items equal a single draft's
+own cost: array-lanes' lane kernels, par-split's 1-thread cost, trmc on
+ocaml-binarytrees5). perceus/deriv's emit needs ~5.4 GB (peak RSS) on the
+combined branch (and on trmc, closure-elim): over the 4 GB default cap; it
+prints expected at 5120 MB. Not in integration: #2223 and observe-general.
+
+Device dispatch (symreg, #2153): GPU time flips +-10% with the number of
+cases in the device switch (0-3 extra trivial cases slow, 4+ fast; the binary
+gets smaller at the flip); two-level switch, one-segment-per-SIMD-group and
+size optimisation keep the same pattern; no disassembler or counters
+available for AGX here. Treat single-program GPU changes of a few percent as
+within code-shape noise. No PR.
