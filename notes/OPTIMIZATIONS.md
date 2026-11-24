@@ -2927,3 +2927,32 @@ geomean: exit/integ 0.978, sp/exit 0.980. Costs: exit fix delaunay-animation
 +6.8%, tree-bitonic +3.4% (10 threads); lazy splits at 1 thread osprey fib-par
 +6.5%, atax +5.1%, pascal-par +4.3%, bicg +3.9%, seam-carve +5%, fork-every-level
 micro +31%. Results: fork branch bench/par-split d54f9e48.
+
+## 42. The drafts on the GPU (Metal, M4; 2026-11-24)
+
+Results: nicolas-abril/bend-eqsat `results/gpu/` (9fab93d). GPU programs are
+the 17 bend-runtime benches (79-99% of the run on the GPU), respelled/queens
+r1-r3, pure_par_sum, and 54 runnable bang tests (little GPU work each). All
+print the same at --gpu on and off on main, integration, trmc, closure,
+observe, exit, split, array. GPU wall time: integration vs main hashmap 0.48
+(#2135), lexer 0.68 (#2162, #2207), symreg 1.11 (#2153), queens r3 1.23 and r2
+1.03 (#2177); trmc lexer 0.19 of integration (one destination frame instead
+of a frame per character on the lane-strided device stack); observe queens
+0.86, r3 0.91; closure, exit, split, array level (device code identical or
+only dead additions).
+
+symreg (#2153): not more work; Metal's lowering of the device `switch (fid)`
+moves GPU time +-10% with the set of cases (adding six unreachable trivial
+cases back restores it). Runtime issue: device dispatch order / two-level
+switch, not fixed.
+
+queens r3 (#2177): `segs_base` moves a call's frame push below the argument
+setup for the host's call-site test (guarded `!DEVICE`), but the move also
+applies on the device, so 9 argument and 5 frame values are live together.
+Pushing at the old place on the device only: r3 1.962 -> 1.624 s (main 1.595),
+r2 2.164 -> 2.078. Fix proposed (keep a device copy of the push under
+`#if DEVICE`, the moved one as `if (!DEVICE && seq)`, same for the `//base`
+frame-id store), not yet built.
+
+tools/run.py --gpu on now builds the Metal lane on macOS (it built without
+BEND_METAL before). The histogram-GPU cell builds and runs on this Mac.
