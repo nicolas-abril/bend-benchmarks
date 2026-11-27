@@ -3063,3 +3063,22 @@ Fork PRs on integration 418a706e (results ~/Software/bend-opt-results/small-gaps
   `word` with scores in its arms (a table lookup). 510 sites in 155 programs;
   textstats 2.44 -> 1.31 ms (Koru 1.50); geomean -3.7% cycles over 43.
 perceus/deriv's emit peaks at 5.29 GB on integration: over the 5 GB cap.
+
+## 47. Nat range analysis (2026-11-27)
+
+Fork PR #48 (`opt/nat-tests` 2b316e57, on integration 5a4a9f54; +8,360 ttok).
+`nv_book`: a static interval analysis for Nat across defs (a parameter joins
+every call's argument; a def used other than as a full call's head is open;
+result intervals; rules per Base op, div/mod by zero defined; Nat match arms;
+turn bounds from a parameter every self-call steps down, then sums bounded by
+start + turns x step; Bool parameters passed as comparisons at every call
+narrow inside a match; an add reading one variable on both sides is split at
+its lowest value, which proves isqrt's y >= 1). The emitter drops the 2^48
+test where the interval fits and emits plain / and % for divisors proven >= 1.
+Limit-test sites in the 22 Osprey kernels 314 -> 136. 45 programs: 0.953x
+cycles, 0.932x instructions; isqrt -40% (par -44%), digitsum -23%, nestedloop
+-11%, collatz -7.5%; vs Koru isqrt 0.93x, digitsum 0.91x, nestedloop 0.83x,
+collatz 1.06x. Loss: forked collatz +3.5% (sweep), from layout after two setup
+multiplies lose their tests. Test sinking to loop exit (branch
+`opt/nat-tests-sink`) reaches only collatz and loses there (forked +5.2%); not
+in the PR.
