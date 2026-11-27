@@ -3041,3 +3041,25 @@ call site, nbody +14%, pure-msort +26%), lazy binary splitting (needs an
 unprovable algebraic identity), heartbeat promotion (needs a check in the loop or
 an allocating signal handler). Not covered: primes and mutual (the leaf call
 follows another loop call).
+
+## 46. Smaller Koru gaps: continuations, start-up, literal folding (2026-11-27)
+
+Fork PRs on integration 418a706e (results ~/Software/bend-opt-results/small-gaps/):
+- #45 `opt/cont-self-return` (+331 ttok): a tail call into a def with exactly
+  one answering arm (<= 48 lines) runs that arm at the call (host only).
+  ackermann -23.6% cycles (24.0 -> 18.4 ms vs Koru 18.3), tak -12.7% (par
+  -16.4%), osprey pascal -7.6%; geomean -5.8% over 11 programs, none over +3%.
+  Copying every answering arm lost (osprey fib +8.5%, respelled pascal +20%), so
+  coins -15.8% and runtime queens -5.9% are given up. GPU queens r3 +2.8%.
+- #46 `opt/lazy-startup` (+78 ttok): per-thread allocator rows, fork-list map
+  at pool open, wake pipe with the first IO helper. ~20 us per run (empty
+  program 1.094 -> 1.071 ms): a tenth of the 0.18 ms gap. The rest: larger
+  binary (25-40 us before main) and teardown of large touched mappings
+  (10-15 us each, mostly at exit).
+- #47 `opt/literal-fold` (+2,782 ttok): a full call on closed arguments runs at
+  compile time on the checker's evaluator (`term_wnf`; 65,536 unfoldings per
+  call, values <= 64 nodes; no F32, functions, Arrays, IO; refused through
+  @unsafe defs, whose Array copies alias). `score(word(k))` becomes a copy of
+  `word` with scores in its arms (a table lookup). 510 sites in 155 programs;
+  textstats 2.44 -> 1.31 ms (Koru 1.50); geomean -3.7% cycles over 43.
+perceus/deriv's emit peaks at 5.29 GB on integration: over the 5 GB cap.
