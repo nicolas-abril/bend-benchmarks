@@ -3018,3 +3018,26 @@ walks with mispredicted exits; fused walk 1.98, folding pure Base calls on
 static literals 1.19 (Koru 1.40). exprtree: 30-step mulmod (native 2.99) and
 Koru's arena (no allocation). factorial/powmod with a native 64-bit mulmod
 26.2/20.6 ms (Koru 30.8/20.6); pascal respelled 24.7 (Koru 25.2).
+
+## 45. Splitting big parallel leaves: polling vs deferring (2026-11-27)
+
+Fork PR #35 (`opt/par-leaf`, closed): outermost leaf loops polled a global
+"hunting" counter and split forks from inside the loop; the grow turn was
+skipped when it would idle threads. 10-thread Osprey gains (gcdsum 24.0 ->
+15.2 ms) but any cold path in a hot loop changes clang's code for the whole
+loop: ocaml-nbody +14% at 1 thread, suffix-array +5%, dense-matmul +5% at 10
+threads, bfs family +3-4.5% (grow skip). Loop versioning still cost nbody 14%
+(the polled copy in the same function changes the plain one).
+
+Fork PR #43 (`opt/par-defer` d3fbe48d, on integration 418a706e): in a grow turn
+with fewer tasks than threads, a forking def's segment that reaches a leaf-loop
+call after only matches and arithmetic hands back a task that reruns the same
+segment in sequence (the loop keeps its single call site, so clang inlines it as
+before; at most 4 leaves per thread per turn). 10 threads: gcdsum 25.6 -> 16.1,
+nestedloop 13.3 -> 8.4, coprime 24.1 -> 15.8, collatz 0.72x, isqrt 0.77x; 1 and
+2 threads level; parallel-ml geomean 0.999 (10 thr) / 1.000 (1 thr); no cycle
+loss >5% anywhere. Rejected: deferring through a direct call to the loop (second
+call site, nbody +14%, pure-msort +26%), lazy binary splitting (needs an
+unprovable algebraic identity), heartbeat promotion (needs a check in the loop or
+an allocating signal handler). Not covered: primes and mutual (the leaf call
+follows another loop call).
