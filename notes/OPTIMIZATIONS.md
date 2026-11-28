@@ -3082,3 +3082,30 @@ collatz 1.06x. Loss: forked collatz +3.5% (sweep), from layout after two setup
 multiplies lose their tests. Test sinking to loop exit (branch
 `opt/nat-tests-sink`) reaches only collatz and loses there (forked +5.2%); not
 in the PR.
+
+## 48. Compile memory (2026-11-28)
+
+opt/integration e99a7439 = 283a9041 + four fixes; all 244 emit under 4,096 MB
+again, C byte-identical except kostya/json. Results:
+~/Software/bend-opt-results/compile-mem/ (table-deriv-bisect.md, table-progs.md).
+- Upstream: term-keyed memos (`ground` 5.5M entries, `uses`, `spines`, `opens`)
+  kept every term a unit's emission built; c_units emits each unit 3-4 times and
+  deriv's mul/powr/add elaborate to 0.5-2M-node bodies instantiated per literal
+  bit. Live heap after c_units 2,122 MB on main (~1.08 GB dead). Fix: fork PR
+  #50 `opt/compile-mem` a99025b8 (term/probe-valued memos -> WeakMaps; pure ones
+  cleared when a unit starts with > 2^18 entries; arm_self's back(ps) chain built
+  once per length). deriv: killed at 4 GB on 283a9041 -> 2.7-2.8 GB footprint
+  (main 3.2 GB); one loaded run reached 3.47 GB.
+- #40 hot-loops (59a9177b): nested HOT call sites multiplied (kostya/json 47M
+  inlined lines, clang > 4 GB at -O0); `hot_cap` limits a segment's inlined size
+  to 16,384 lines. json builds in 2.5 s / 212 MB; run +1.4% cycles vs before
+  hot-loops; its runtime peak (893 MB) equals main's.
+- #47 literal-fold (f94fdd61): a call also stops after 2^23 nodes of unfolded
+  bodies (kmeans' U32.show(rbatch!(..)) ran the whole benchmark: 72M nodes).
+- #43 par-defer (a9e7b8c1): leaf_defer collects a segment's called names once
+  (boss_3d emit 1.33 GB -> 0.78 GB).
+Bisect: the drafts mostly added garbage, not retained data (with the memo fix
+live heap 1,038 -> 1,245 MB across all steps; literal-fold +160 MB retained).
+Compile time: the 244 emit in 66 s + 14.5 s (deriv) vs 28 s + 6.3 s on main;
+largest costs trmc's spin units (+4.8 s on deriv), borrowed-reads (+2.6 s), and
+literal-fold's out-of-fuel calls (17 s across the 244).
