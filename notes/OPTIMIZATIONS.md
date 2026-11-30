@@ -3258,3 +3258,21 @@ change: coins -19% cycles, parallel-ml fib -5% (10 threads -5.7%), runtime queen
 -4%, respelled queens r1/r2 -2/-3%; worst +1.6%. Respelled pascal (its continuation
 is jumped to directly by a copied arm) is excluded by structure; its loss with any
 copy is not explained by counters.
+
+## 56. E-core register parity; u64 block indexes (2026-11-30)
+
+ocaml-nbody-imm's remaining +4% at 10 threads: M4 E-cores retire fewer register
+writes per cycle when a loop's destinations cluster on one register parity (odd vs
+even number); P-cores don't care. Renaming vss's leaf-loop temporary (the mov/bfi
+pair building each field's u32 index) from w19 to any even register: 0.948 on
+E-cores; a microbenchmark shows 12 same-parity adds 4.3 cycles/iteration vs 3.1
+alternating. Any allocation change can flip it. Fix (#34 opt/par-split 3108eef5 +
+58397c87; integration 8e737f36; +143 ttok): blk_ptr/blk_read/blk_write take a u64
+index on the CPU (`BlkIx`; device keeps u32) - indexes stay below 2^31, so clang
+folds the field offset into the load (one add per element instead of mov+bfi), and
+the loop no longer depends on its registers. nbody-imm 10 threads 136.4 -> 127.8
+ms (better than before the note fix, 131.2); E-pinned 1 thread 0.929; 244 level.
+subset-sum's 1-thread +3.5% is a different, P-core codegen effect in pfor_go_1's
+leaf arm (not the E-core one; clobbering caller-saved registers removes half); not
+fixed. Gate notes: a shard command of ~8,065-8,120 bytes never starts (macOS ssh mux
+`mm_send_fd: sendmsg: Message too long`); several minis lack /usr/local/bun.
