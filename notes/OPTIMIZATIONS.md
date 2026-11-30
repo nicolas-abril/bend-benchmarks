@@ -3220,3 +3220,12 @@ after long sleeps): 30-45 sleeps per run, nbody-imm 140.2 -> 136.5 ms (pre-3587c
 +-3.3%. Not fixed: the E-core register effect (nbody-imm ~+4%, subset-sum +3.5% at 1
 thread); calling loops out of line from fork segments cost msort 27% (a select
 became a branch) or ocaml-nbody 13% (F32 only).
+Update (option 2): #2162 opt/unfold-statements f5f5cb1d, integration 09cb8b06: the
+C lane runs statement unfolds off through the probe and first c_units round
+(`FL.deep`), on from round 2 (the literal "after the facts settle" reading added
+rounds: benchmarks +6.7%, tar +25%; round 2 gives the same C as it). Emit vs main:
+CardDemo 3.53x -> 2.69x (1.81 -> 1.38 s), bendquest main 1.68x, bend2-libs tests
+1.99x, benchmarks 1.71x, tar 2.23x. C changes in 436 of the 2,129 corpus (377 only
+the static image); 152 changed benchmarks level (instructions 0.9999, cycles
+0.996, 10-thread 0.997; sweeps level); lexer and symreg level; CardDemo and tar
+level. Gate 1974/1974.
