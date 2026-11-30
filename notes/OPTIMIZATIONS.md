@@ -3155,3 +3155,20 @@ threads (clang's code for two fork segments plus hunters crossing the 4096-step
 sleep threshold); subset-sum +3% at 1 thread. Lessons: limiting notes by an
 open-note count still noted 26% of forks; any per-fork taken branch costs fib
 ~30% at 2 threads; inlining the note path cost pascal 5% at 1 thread.
+
+## 51. The 50x svg-render compile: closure-elim copy chains (2026-11-30)
+
+check-convolve/morphology/text-paint-run (bend2-libs svg-render) emitted in
+96-113 s on integration vs 2.4 s on main. Cause: #2228 closure-elim's only stop was
+"a copy of k that passes k a new lambda stays a closure", checked against the def
+being walked only. svg-render's `ppm.cols` and `packed.then` pass each other a new
+lambda each step, so copies nested through the two defs one lambda deeper each
+time until CLO_GROW (51 + 52 copies, captures to 53); each copy's body unfolds
+the rest of the chain (~2,600 segments, 158K lines each, folded back by
+segs_fuse): quadratic emission. A name-only lineage check still took 30 s (copies
+of copies under new names). Fix (fork PR #31, opt/closure-elim 706f7c00;
+integration 28908c49; +140 ttok): `clo_of` records each copy's source def and
+the def it was made in; a copy is refused when a copy of the same source def up
+its lineage has a key no longer than it. Emits 96-113 s -> 5.8-6.9 s; C identical
+on 2,127 of the corpus; the five programs whose C changes are within 1% at run
+time. Regression test tests/run/clo_elim_mutual.bend (0.2 s; 38-74 s before).
