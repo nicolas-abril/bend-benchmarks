@@ -3241,3 +3241,20 @@ tests change C. 10 threads: primes 4.63 -> 4.21 ms (Koru-par 3.89), mutual 3.62 
 3.49 (Koru 3.37); 244 level (0.9997 / 1.0009). Tests: fork_leaf_defer_{free,shared,
 write}; the wrong version (deferral at the leaf, calls rerun) crashes _free and gives
 a wrong sum in _write.
+
+## 55. #45 with several answering arms (2026-11-30)
+
+#45 opt/cont-self-return eccd4201 + 7c8d55b5 (integration 3aeb5428; +211 ttok).
+Copying every answering arm lost for two reasons: (1) inside a continuation that
+#2177 already copied into the callee, the tail jump is the callee's own back-edge,
+so the copy saves nothing and lengthens clang's loop (coins' dive loop 9 -> 10
+instructions, +25%); (2) in a real continuation segment clang lays the copied arms
+as the fall-through, so a miss takes two taken branches before the callee repeats
+the tests (hit rates: coins 99% win, queens 59% win, fib 38% and pascal 48% lose).
+Rule: one answering arm keeps the old copy everywhere; several arms are copied only
+outside continuations copied into the callee, not into a continuation a copied arm
+also jumps to, and each test is marked unlikely (`__builtin_expect`). 12 programs
+change: coins -19% cycles, parallel-ml fib -5% (10 threads -5.7%), runtime queens
+-4%, respelled queens r1/r2 -2/-3%; worst +1.6%. Respelled pascal (its continuation
+is jumped to directly by a copied arm) is excluded by structure; its loss with any
+copy is not explained by counters.
