@@ -3109,3 +3109,24 @@ live heap 1,038 -> 1,245 MB across all steps; literal-fold +160 MB retained).
 Compile time: the 244 emit in 66 s + 14.5 s (deriv) vs 28 s + 6.3 s on main;
 largest costs trmc's spin units (+4.8 s on deriv), borrowed-reads (+2.6 s), and
 literal-fold's out-of-fuel calls (17 s across the 244).
+
+## 49. Full measurement: opt/integration e99a7439 vs main 6180be5b (2026-11-30)
+
+Report: ~/Software/bend-opt-results/full-2026-11-29/REPORT.md (programs.tsv);
+nicolas-abril/bend-eqsat results/full-2026-11-29/ (9ec33fb). Local M4 data (the
+cluster benchmark run was not done). All 244 correct on both builds (1 thread x5,
+100 parallel ports at 10 threads x7); 20 GPU programs correct.
+214 programs (30 set apart): 181 faster / 33 level / 0 slower after placement
+sweeps (nbody, nussinov +35% at one placement, mutual: all level); cycles 0.690,
+instructions 0.599, RSS 0.978. 10 threads (98 ports): wall 0.723 (parallel-ml
+0.720, osprey par 0.801). One confirmed loss: osprey fib bend-par +5.7% at 10
+threads, bisected to #2255 par-split (09d002f4) - likely the once-per-20-us
+split throttle slowing an 11 ms fork tree's ramp-up; it is -19% at 1 thread.
+Set apart: the 28 harness programs run 95-100% fewer cycles (#2180 `*_fix`),
+rbtree-ck -65%, -unsafe -51%. Compile: emit 35 -> 78 s total (2.2x), cc 1.10x,
+deriv's emit footprint 3,094 -> 2,588 MB. Koru (koruc b5e68b409): Bend seq vs
+clang main 1.47x, integ 0.89x; the new koruc evaluates fib, hanoi, nestedloop and
+pascal at compile time (~1 ms runs), so integ/Koru is 1.75x without the flawed
+ports. GPU wall 0.868 (lexer 0.13, hashmap 0.47; symreg 1.10, the #2153 switch
+effect). Cluster test gate: main 1872/1872; integ hangs on #43's three
+fork_leaf_defer tests in the interpreter lane (too big), 1967/1967 without them.
