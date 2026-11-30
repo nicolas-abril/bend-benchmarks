@@ -3130,3 +3130,8 @@ pascal at compile time (~1 ms runs), so integ/Koru is 1.75x without the flawed
 ports. GPU wall 0.868 (lexer 0.13, hashmap 0.47; symreg 1.10, the #2153 switch
 effect). Cluster test gate: main 1872/1872; integ hangs on #43's three
 fork_leaf_defer tests in the interpreter lane (too big), 1967/1967 without them.
+Cluster run (47 M4 minis, 2026-11-30): all 244 correct; 214 programs cycles 0.693,
+instructions 0.604, 10-thread wall 0.726 — same as local. Confirmed on quiet nodes:
+osprey fib-par +7.8% at 10 threads (#2255); k-nucleotide +2.7% at 1 thread (sweep);
+primes-par and respelled/mutual level. The whole 244 runs in ~2.5 min on the cluster
+(tools/cluster.ts + node.py in the results dir).
