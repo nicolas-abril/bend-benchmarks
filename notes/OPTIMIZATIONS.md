@@ -3172,3 +3172,23 @@ the def it was made in; a copy is refused when a copy of the same source def up
 its lineage has a key no longer than it. Emits 96-113 s -> 5.8-6.9 s; C identical
 on 2,127 of the corpus; the five programs whose C changes are within 1% at run
 time. Regression test tests/run/clo_elim_mutual.bend (0.2 s; 38-74 s before).
+
+## 52. Compile-time cuts, byte-identical (2026-11-30)
+
+opt/integration c750c128 (merges 3d0e67b5..c750c128 on 28908c49; +2,068 ttok).
+C identical on the 2,129-program corpus; gate 1973/1973. Benchmarks emit 75.8 ->
+64.1 s (main 33.7: 2.25x -> 1.90x); tar 1.29 -> 1.25 s (main 0.42), CardDemo 2.27 ->
+2.15 (main 0.53), bendquest main 8.65 -> 8.60 (main 4.83), demos 5.35 -> 5.16 (main
+2.59), deriv 15.1 -> 12.2. Cuts: literal-fold (#47 360a24dc) answers a repeated
+failed closed call at once with the same fuel charge, and `cf_low` proves via Base's
+unary Nat ops that closed literal sums/products/differences exceed the fuel
+(cf_eval 14.2 -> 7.0 s); opt/compile-time 70568cd6 (lt_any) + 0a54062d (match-arm
+work not redone per c_units round: mat_lits/arm_self walks kept, path_pos stops at
+the first answer); trmc acc_def cheap checks first; closure-elim clo_size once per
+body; hot-loops HOT size test once per callee; nat-tests relation rounds re-walk only
+changed defs. Remaining on the owner's programs: genuine out-of-fuel folds (tar
+huf_build/fixed_tables, CardDemo pow10, polybench run(0n), fib(35)) and
+unfold-statements' fold_all/emit_deep/let_sink. Fuel cap measured, not applied:
+2^13 -> benchmarks 65.6 -> 60.4 s, tar 1.4 -> 1.0 s, CardDemo 2.1 -> 1.9 s, C changes
+in 12 programs, runtime within noise (unswept cycles within +-4.5%, instructions
+within 0.2% except fasta +1.3% at 2^12).
