@@ -3135,3 +3135,23 @@ instructions 0.604, 10-thread wall 0.726 — same as local. Confirmed on quiet n
 osprey fib-par +7.8% at 10 threads (#2255); k-nucleotide +2.7% at 1 thread (sweep);
 primes-par and respelled/mutual level. The whole 244 runs in ~2.5 min on the cluster
 (tools/cluster.ts + node.py in the results dir).
+
+## 50. fib-par at 10 threads: the cost of lazy-split notes (2026-11-30)
+
+osprey fib bend-par was +7.8% at 10 threads on integration, bisected to #2255.
+Not the 20 us throttle nor the 4-notes rule (each < 1%): every two-call fork
+pushed a note (~9 instructions) and k2 dropped it (~8), on a program that forks
+every ~38 instructions (553M -> 821M instructions at >= 2 threads); k2's
+`seq & FK_SEQ` test cost ~15% cycles at 1 thread. The drain was balanced anyway.
+Fix (fork PR #34, opt/par-split 3587c883; integration 68408f50): forks note only
+while threads hunt or within FK_LEVELS = 8 levels of the stack base (16 MB-aligned
+stacks: a mask of sp); a noted frame's id word is a per-fork d segment that drops
+the note and jumps to k2 (an inlined answering arm drops it in place), so k2
+tests nothing; the note is out of line, tests marked unlikely; split needs the
+poller 16 words above the frame. fib-par 0.86-0.91x at 1-10 threads (10 threads
+9.19 -> 8.03 ms, main 8.45); m-tiny 0.84-0.92x; everything else level (244 on the
+cluster: 1-thread 0.997, 10-thread 0.999). Loss: ocaml-nbody-imm +7.4% at 10
+threads (clang's code for two fork segments plus hunters crossing the 4096-step
+sleep threshold); subset-sum +3% at 1 thread. Lessons: limiting notes by an
+open-note count still noted 26% of forks; any per-fork taken branch costs fib
+~30% at 2 threads; inlining the note path cost pascal 5% at 1 thread.
