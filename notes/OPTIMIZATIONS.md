@@ -3229,3 +3229,15 @@ CardDemo 3.53x -> 2.69x (1.81 -> 1.38 s), bendquest main 1.68x, bend2-libs tests
 the static image); 152 changed benchmarks level (instructions 0.9999, cycles
 0.996, 10-thread 0.997; sweeps level); lexer and symreg level; CardDemo and tar
 level. Gate 1974/1974.
+
+## 54. Leaf deferral for primes and mutual (2026-11-30)
+
+#43 opt/par-defer 81e3937f + 3e25d4ad (integration 16dcd679; +330 ttok): the grow
+defers BEFORE a straight run of `if (spin_X(...) == 0) return 0;` calls that
+precede the leaf (instead of a purity rule or saving the call's result): the rerun
+makes those calls once, so they need not be pure; a run with no call keeps the
+deferral at the leaf (msort, skyline byte-identical). Only primes, mutual and 3 new
+tests change C. 10 threads: primes 4.63 -> 4.21 ms (Koru-par 3.89), mutual 3.62 ->
+3.49 (Koru 3.37); 244 level (0.9997 / 1.0009). Tests: fork_leaf_defer_{free,shared,
+write}; the wrong version (deferral at the leaf, calls rerun) crashes _free and gives
+a wrong sum in _write.
