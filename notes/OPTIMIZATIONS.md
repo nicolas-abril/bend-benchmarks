@@ -3192,3 +3192,14 @@ unfold-statements' fold_all/emit_deep/let_sink. Fuel cap measured, not applied:
 2^13 -> benchmarks 65.6 -> 60.4 s, tar 1.4 -> 1.0 s, CardDemo 2.1 -> 1.9 s, C changes
 in 12 programs, runtime within noise (unswept cycles within +-4.5%, instructions
 within 0.2% except fasta +1.3% at 2^12).
+Update: CF_FUEL = 2^13 (#47 a93d2dd1; integration 247f5c57). C changes in 12 of
+the 269 timed programs (10 benchmarks, all level in 16-position sweeps; worst
+wordfreq-par +4.3% 10-thread wall) and 353 of the 2,129 corpus (mostly Base tests;
+outputs equal). Compile vs main: benchmarks 1.71x (was 2.25x before §52), tar
+2.38x, CardDemo 3.48x, bendquest main 1.73x, demos 1.87x. Unfold-statements
+(#2162) costs 28 s over 98 owner programs (CardDemo 0.9 -> 2.0 s, bend2-libs tests
+78 -> 96 s): mostly successful unfolds (CardDemo ~15.7k per compile; fold_all walks
+~14M nodes), repaid each c_units round; no exact cut found (fresh terms each round
+defeat caching). Options left all change C: lower statement-unfold fuel, unfold
+only after the other analyses settle, or only into defs whose matches constants
+decide.
