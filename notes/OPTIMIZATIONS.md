@@ -3203,3 +3203,20 @@ outputs equal). Compile vs main: benchmarks 1.71x (was 2.25x before §52), tar
 defeat caching). Options left all change C: lower statement-unfold fuel, unfold
 only after the other analyses settle, or only into defs whose matches constants
 decide.
+
+## 53. ocaml-nbody-imm after the note fix (2026-11-30)
+
++7.4% at 10 threads after #2255's 3587c883 had two causes: (1) the leaf loop
+inlined into vss's fork segment got different registers and runs 9% slower on the
+M4's E-cores only (45 -> 49 us per leaf; P-cores equal; reproduced by deleting the
+dead note call alone; not alignment, position, stack or data layout); (2) the
+slower E-core tails crossed fk_help's 4096-round sleep threshold (4096 empty rounds
+take 25 us idle, ~170 us with 10 threads yielding), so hunters took 730-875 1 ms
+sleeps per run. Fix (#34 a31ac97b; integration aeb20351; +307 ttok): the hunter's
+spin is timed (io_tick every 64 rounds) and adapts per thread (25 us-1 ms in the alc
+row's FK_SPIN slot; doubled when a drain ended within a spin of the sleep, halved
+after long sleeps): 30-45 sleeps per run, nbody-imm 140.2 -> 136.5 ms (pre-3587c883
+131.2). All 244 correct; 1-thread 0.999, 10-thread 1.002; scheduler set within
++-3.3%. Not fixed: the E-core register effect (nbody-imm ~+4%, subset-sum +3.5% at 1
+thread); calling loops out of line from fork segments cost msort 27% (a select
+became a branch) or ocaml-nbody 13% (F32 only).
