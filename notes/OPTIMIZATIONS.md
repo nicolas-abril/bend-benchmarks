@@ -3310,3 +3310,24 @@ gcd: would need a hash cache plus a loop copy), ackermann (rising argument).
 Known loss outside the corpus: a deep linear two-call recursion with a computed flag
 gets windowed (+46%). 16 existing tests' two-call defs now go through memo in the
 C lane and no longer exercise the passes they were written for.
+
+## 59. Representation by use: frozen nodes and 64-bit raw packing (2026-12-01)
+
+Survey with run-time counters per constructor (~/Software/bend-opt-results/repr/):
+the hot "built once, then only read" flow is interval-tree's CL (406M borrowed
+reads, each through a count cell); n-body's 3.6x gap to C is copying 7-word
+bodies through rev and accumulators (algorithmic; a ring allocator bound only
+-0.6%); CardDemo's hot type is byte strings as List<&2,U32> (202M events),
+read by owned matches - a byte-list-as-array representation would be the
+candidate (not attempted). Built and merged (integration 347d475c):
+- #55 opt/repr-frozen de5fbe66 (+381 ttok): a constructor of a shared type no
+  match ever takes is frozen - its nodes have no per-field count cells, only the
+  root is counted, reads peek, the last drop frees the whole structure.
+  interval-tree -35.5% cycles (-30% at 10 threads); delaunay -1.1%.
+- #56 opt/repr-pack64 0f6c55f2 (+592 ttok; extends #2218): two U32 fields share
+  a 64-bit word where that drops the size class; raw words last, skipped by
+  term_drop/term_fall and by shared takes and seals. 23 programs; interval-tree
+  -15% more. Losses <= 2.7% (interval-tree-old: shared takes unpack).
+Combined: 23 changed programs 0.969 cycles, 0.934 at 10 threads; owner programs
+level. Left: per-instantiation freezing (List<Q> vs List<String>; nqueens -7%,
+to-gif -11% bounds).
