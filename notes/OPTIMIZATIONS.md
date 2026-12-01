@@ -3331,3 +3331,19 @@ candidate (not attempted). Built and merged (integration 347d475c):
 Combined: 23 changed programs 0.969 cycles, 0.934 at 10 threads; owner programs
 level. Left: per-instantiation freezing (List<Q> vs List<String>; nqueens -7%,
 to-gif -11% bounds).
+
+## 60. Every open fork draft into integration (2026-12-01)
+
+integration f35b9a5d; gate 2021/2021 (real). Merged: #6 metal-dispatch-parts (GPU
+tree-matmul -17%, symreg -13%, lexer -12%, tree-radix -9%; kmeans +6.7%,
+histogram +5.6% from the split; devices of <= 16 segments keep one switch, fixing
+queens +13%), #28 share-checked-ops (level), #29 drop-default-ctor (#2223;
+rbtree-ck -62%, queens -2.5%, GPU queens -12%), #7 shared-borrow (ported onto the
+lend variants; bfs-tree-entangled-fixed -23% cycles, -44% at 10 threads), #5
+kind-reader and #4 adt-variance (checker; no C change), #36 wide-pin (level), #53
+spec-unify tip with #49 funnel and #52 spec-const (palindrome -40%, lookup -17%,
+fannkuch -6.5%). Skipped: #10 same-borrow (leaks 13,585 words on map_get_cursor on
+its own base too; havlak +35%, cd +27%, pidigits +11%), #1 array-views (fannkuch
++6.7%, terrain GPU +9%, no gain), #51 (superseded by #53), #2 (superseded by
+#31), #27 eqsat (superseded by #28/#29 and integration's binarytrees gains).
+observe-general not merged (only exprtree over #29; deriv emit 5 -> 14 s, +1.6 GB).
