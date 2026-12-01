@@ -3291,3 +3291,22 @@ result forks serialised the forks (high-frag 1.32x at 10 threads) - now refused.
 (tranrept 0.80x), tar unchanged; emit time level. Tests lose some intermediate defs
 to fusion (tmc_dest and ctor_tail_dest wrapped in identity defs to keep testing
 TRMC; ~15 others not).
+
+## 58. Automatic memoization (2026-12-01)
+
+Fork PR #54 (opt/memo 521f7a1b + 0c525638; integration 13ce3ed0; +4,452 ttok).
+Rule: a def that calls itself >= 2 times on one path, all parameters Nat/Bool/
+fieldless enums, one-word result, not reaching or reached from a `!` call, table
+<= 2^18 entries (shared pool <= 2^20, 8 MB, untouched pages free). Nat bounds from
+nv_book (#48) on a probe book without the acc/#2180 rewrites; unbounded Nats get a
+window over small values only if no self call raises that parameter or passes a
+constant. The C-lane def becomes a wrapper (state miss/hit/outside; answer + 1 in
+one aligned word, so racing threads store the same value; device ops always
+"outside"; BEND_MEMO=off disables). 12 defs in 11 of the 244 (fib, coins, pascal,
+tak and their par ports, respelled pascal, parallel-ml fib): 0.004-0.083x cycles,
+collapsing to start-up; 233 programs byte-identical; owner programs unchanged (no
+def recurses twice on words). Not covered: once-recursive defs (collatz, mutual,
+gcd: would need a hash cache plus a loop copy), ackermann (rising argument).
+Known loss outside the corpus: a deep linear two-call recursion with a computed flag
+gets windowed (+46%). 16 existing tests' two-call defs now go through memo in the
+C lane and no longer exercise the passes they were written for.
