@@ -3276,3 +3276,18 @@ subset-sum's 1-thread +3.5% is a different, P-core codegen effect in pfor_go_1's
 leaf arm (not the E-core one; clobbering caller-saved registers removes half); not
 fixed. Gate notes: a shard command of ~8,065-8,120 bytes never starts (macOS ssh mux
 `mm_send_fd: sendmsg: Message too long`); several minis lack /usr/local/bun.
+
+## 57. Deforestation into integration (2026-12-01)
+
+Fork PR #3 (opt/deforestation, from bendlang #2031) brought up to date and merged:
+integration 00e1d5ae (+2,285 ttok). Fusion `c(p(xs), ys)` -> `c<p` built from
+FL.cfh (closure-elim / literal-fold stored bodies) or the def's own body. Fixed two
+bugs: a fused arm bound only live fields (erased fields shifted later ones; the
+original draft too), and fusing a tail-recursive consumer over a producer whose
+result forks serialised the forks (high-frag 1.32x at 10 threads) - now refused.
+23 fused defs in 14 of the 244; closures/mapfold 0.28x cycles, respelled exprtree
+0.72x, osprey exprtree 0.94x, tree-radix 0.93x; set apart: clbg binary-trees
+0.39x, ocaml-binarytrees5 0.24x. Worst regex-redux +2.6%. CardDemo b250k 0.89x
+(tranrept 0.80x), tar unchanged; emit time level. Tests lose some intermediate defs
+to fusion (tmc_dest and ctor_tail_dest wrapped in identity defs to keep testing
+TRMC; ~15 others not).
