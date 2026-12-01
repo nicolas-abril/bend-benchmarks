@@ -3347,3 +3347,23 @@ its own base too; havlak +35%, cd +27%, pidigits +11%), #1 array-views (fannkuch
 +6.7%, terrain GPU +9%, no gain), #51 (superseded by #53), #2 (superseded by
 #31), #27 eqsat (superseded by #28/#29 and integration's binarytrees gains).
 observe-general not merged (only exprtree over #29; deriv emit 5 -> 14 s, +1.6 GB).
+
+## 61. Field-level reuse: n-body 3.32x -> 1.30x of C (2026-12-01)
+
+Fork PR #58 (opt/field-update; integration e643c821; +1,903 ttok). Bound on
+clbg n-body: the cost was stores of unchanged words (each a u32 truncation of the
+loaded word, so clang keeps them); writing only changed words in reused cells
+2.20G -> 1.53G cycles, and with step.fin building in the cell inter frees, 0.85G;
+Two/St are already unboxed; cancelling the double rev gains nothing once rev writes
+one word per node; the in-place outer loop would be the last 7% (not general).
+Built: (1) ctr_build skips storing each word that is the local read from the reused
+owned cell of the same constructor at the same position (not for taken/sealed
+cells or reassigned locals; best-fit cell by kept words); (2) a call to a
+non-looping native that allocates the class can take its caller's dying cell
+(`spin_k_sN(..., r_sp, ...)`), when every later path would free it unused; (3) a
+result word a native returns as its own parameter on every path becomes the
+caller's argument local. n-body 2.198G -> 0.863G cycles (C 0.663G); finger-tree
+0.92, -fip 0.94; 164 programs' C changes, geomean 0.988; worst rbtree-clrs +4.2%
+(set apart; layout guess); owner programs level; compile time level. Poison found
+two leaks in earlier versions (a handed cell never freed; a box kept after
+term_keep), fixed.
