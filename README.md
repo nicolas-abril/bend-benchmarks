@@ -9,10 +9,14 @@ prints its expected output (last checked on bendlang/bend main 0e2f38f7,
 2026-11-22: 230 of 230 at one thread, about 6 minutes of run time on an M4).
 `closures/` (2026-11-23) adds 14 programs that pass lambdas to defs, kept out of
 the 230 the other notes count: 9 closure spellings and 5 helper-def spellings.
+`calx/` (2026-12-10) adds ten programs of calx's benchmark suite (CSV, logs,
+text, objects, hash maps, sorting, word count, and three parallel kernels), also kept
+out of the 230 (checked on bendlang/bend main f089c3da: 10 of 10 at one thread, the
+parallel three also at ten).
 
-`run.py` runs a core set of 76 (81 with `closures/`) by default: one program per kind of work, so that
+`run.py` runs a core set of 76 (85 with `closures/` and `calx/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
-which programs are core and why the others are left out; `--set all` runs all 244.
+which programs are core and why the others are left out; `--set all` runs all 254.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -31,6 +35,7 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 | `clbg/` | the Computer Language Benchmarks Game, all ten programs | 6 / 10 | C, OCaml, GHC, Python; `float` copies of the C for the F32 ports | benchmarksgame-team/benchmarksgame, BSD-3 |
 | `parallel-ml/` | MaPLe's parallel ML suite: 81 of its 87 benchmarks (sorting, geometry, graphs, text, numerics, audio and image) | 8 / 81 | the MaPLe sources and mpllib; a sequential C version of each, which made `expected.txt` | MPLLang/parallel-ml-bench and mpllib, MIT |
 | `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
+| `calx/` | ten programs of calx's suite: a CSV report, log analysis, building and splitting text, many small objects, hash maps, sorting, word count; parallel mandelbrot, spectral-norm and a float sum (`files` not ported: Bend's IO cannot make or remove folders and files) | 4 / 10 | C, Calx, Go, Rust, Python; `float` copies of the parallel C; `inputs.c`, calx's input generator in C | ellipog/calx `bench/suite`, MIT |
 | `respelled/` | programs from the suites above written the way current Bend reads best: `queens` (3 versions), `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 0 / 10 | the program they respell | the bend2 optimisation work |
 | `closures/` | programs that pass lambdas to defs: the closure spellings of parallel-ml's palindrome, wc and delaunay-animation, and six written for the suite (bind chains, a lambda through two defs, a continuation a recursion passes on, Base's searches, a parallel loop with a lambda body, and a closure-free control), each but the control with a helper-def spelling | 5 / 14 (9 closure spellings, 5 `helpers.bend`) | the helper-def spellings | parallel-ml ports (MIT); the rest this repository, MIT |
 | `tools/` | `run.py` (build, run and check), `import.py` (how the first four suites were imported) | | | this repository, MIT |
@@ -38,7 +43,7 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 Each suite's `ORIGIN.md` gives the exact upstream commit and licence of every file,
 and its `README.md` lists, per program, the size it runs at, every deviation from
 the original and how `expected.txt` was checked. The ports in `koka-extra/`,
-`awfy/`, `kostya/`, `clbg/`, `parallel-ml/` and `polybench/` were written for this
+`awfy/`, `kostya/`, `clbg/`, `parallel-ml/`, `polybench/` and `calx/` were written for this
 repository.
 
 ## Running
@@ -136,6 +141,12 @@ before drawing conclusions from a ratio to a reference:
   (round-based algorithms that do not speed up with threads, closures in hot loops)
   are in its README.
 - `awfy/storage`, like `perceus/rbtree-ck`, builds a structure nothing reads.
+- `calx`: the ports generate their input in the program with calx's generator
+  (xorshift64* on two `U32` halves; `calx/inputs.c` writes the same files for the C);
+  that generation is part of the Bend run and not of the C's. `logs` and `wordcount`
+  use Base's `Set` and `Map` where the C writes its own hash table; `parmandel`,
+  `parspectral` and `parsum` are F32, checked against `float` copies of the C;
+  `logs`, `wordcount`, `sort` and `text` run below calx's sizes.
 - The `osprey` Bend ports were written for bend 2.0.5 and some of their comments
   are stale (mutual recursion is allowed under `@unsafe`; `Nat` is still 48-bit).
 
