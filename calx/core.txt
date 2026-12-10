@@ -1,13 +1,15 @@
 # The four calx programs that add kinds of work the repository had no
 # program for: csv (a quoted-field CSV reader and group sums over a generated
-# file), logs (access-log lines taken apart by splitting, with a string set),
-# text (building one big string with formatting, then splitting, upper-casing,
-# joining and replacing through Base's String functions) and objects (millions
-# of small records with a string and a list each, most dropped, some kept).
-# Left out of core: wordcount (a word-frequency count in Base's Map, the kind
-# of work of clbg/k-nucleotide and parallel-ml/wc), sort (Base's List.sort, as
-# in koka-extra and parallel-ml's sorts), hashmap (open addressing on arrays,
-# as k-nucleotide's table and awfy's), parmandel (the mandelbrot bitmap of
+# file in a byte array), logs (access-log lines taken apart by searching a
+# byte array, with an open-addressing string set), text (building one big
+# byte buffer with formatting, grown by doubling, then splitting,
+# upper-casing, joining and replacing) and objects (millions of small records
+# with a string and a list each, most dropped, some kept).
+# Left out of core: wordcount (a word-frequency count in an open-addressing
+# table on arrays, the kind of work of clbg/k-nucleotide and parallel-ml/wc),
+# sort (merge sorts of number and string arrays, as parallel-ml's sorts),
+# hashmap (open addressing on arrays, as k-nucleotide's table and awfy's),
+# parmandel (the mandelbrot bitmap of
 # bend-runtime/mandelbrot and parallel-ml/ocaml-mandelbrot), parspectral
 # (clbg/spectral-norm, forked by rows) and parsum (a float reduction down a
 # fork tree, like parallel-ml/integrate).

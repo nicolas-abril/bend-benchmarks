@@ -11,8 +11,8 @@ prints its expected output (last checked on bendlang/bend main 0e2f38f7,
 the 230 the other notes count: 9 closure spellings and 5 helper-def spellings.
 `calx/` (2026-12-10) adds ten programs of calx's benchmark suite (CSV, logs,
 text, objects, hash maps, sorting, word count, and three parallel kernels), also kept
-out of the 230 (checked on bendlang/bend main f089c3da: 10 of 10 at one thread, the
-parallel three also at ten).
+out of the 230 (re-ported on Arrays the same day; checked on bendlang/bend main
+24cb8940: 10 of 10 at one thread, the parallel three also at ten).
 
 `run.py` runs a core set of 76 (85 with `closures/` and `calx/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
@@ -143,10 +143,12 @@ before drawing conclusions from a ratio to a reference:
 - `awfy/storage`, like `perceus/rbtree-ck`, builds a structure nothing reads.
 - `calx`: the ports generate their input in the program with calx's generator
   (xorshift64* on two `U32` halves; `calx/inputs.c` writes the same files for the C);
-  that generation is part of the Bend run and not of the C's. `logs` and `wordcount`
-  use Base's `Set` and `Map` where the C writes its own hash table; `parmandel`,
-  `parspectral` and `parsum` are F32, checked against `float` copies of the C;
-  `logs`, `wordcount`, `sort` and `text` run below calx's sizes.
+  that generation is part of the Bend run and not of the C's. Where the C works on an
+  array (its byte buffers, its hash tables' slots, the arrays it sorts) the port uses a
+  Bend `Array` (a byte a `U32` slot), with the C's hash tables and a merge sort where
+  the C calls `qsort`; records stay datatypes. `parmandel`, `parspectral` and `parsum`
+  are F32, checked against `float` copies of the C; only `parsum` runs below calx's
+  size.
 - The `osprey` Bend ports were written for bend 2.0.5 and some of their comments
   are stale (mutual recursion is allowed under `@unsafe`; `Nat` is still 48-bit).
 

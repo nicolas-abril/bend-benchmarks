@@ -6,14 +6,17 @@
 #
 # sort: N 63-bit integers, N doubles in [0, 1e6) and S strings of 8 to 16
 # lowercase letters, drawn as inputs.calx's `numbers` draws them (an
-# integer and a double per index, then the strings), each list sorted with
-# Base's List.sort, and the elements at k * len / 10 (k = 0 .. 10, the last
-# clamped to len - 1) printed as `%lld %.6f %s`, as sort.c prints them.
-# N = 400,000 and S = 80,000 times the length of IO.args (calx: 5,000,000
-# and 1,000,000). A 64-bit value is a W, its high and low U32 halves. A
-# double is kept as m = next >> 11, the 53-bit integer the double is
-# m / 2^53 * 1e6 of: the doubles' order is the order of m, and `%.6f` is
-# computed exactly from m with 16-bit-limb arithmetic.
+# integer and a double per index, then the strings), each array sorted by
+# a bottom-up merge sort written here, and the elements at k * len / 10
+# (k = 0 .. 10, the last clamped to len - 1) printed as `%lld %.6f %s`, as
+# sort.c prints them. As in the C, the numbers are arrays (Array<U32>, a
+# number's high and low halves at 2i and 2i + 1), the strings are bytes in
+# one buffer, each ended by a 0, and the array sorted for them holds where
+# each starts, compared as strcmp compares. N = 5,000,000 and S =
+# 1,000,000 (calx's sizes) times the length of IO.args. A double is kept
+# as m = next >> 11, the 53-bit integer the double is m / 2^53 * 1e6 of:
+# the doubles' order is the order of m, and `%.6f` is computed exactly
+# from m with 16-bit-limb arithmetic.
 
 import Base
 
@@ -73,54 +76,62 @@ def below(o: W, +n: U32) -> U32:
 # The input
 # ---------
 
-type G is Type:
-  G{s: W, ints: List<&2, W>, fl: List<&2, W>}
+def put2(a: Array<U32>, +k: U32, +h: U32, +l: U32) -> Array<U32>:
+  Array.set(U32, Array.set(U32, a, (2 * k : U32), h), (2 * k + 1 : U32), l)
+
+def putw(a: Array<U32>, +k: U32, x: W) -> Array<U32>:
+  W{+h, +l} = x
+  put2(a, k, h, l)
+
+type GA is Type:
+  GA{s: W, ints: Array<U32>, fl: Array<U32>}
 
 # n indices: an integer (next >> 1), then a double (its m, next >> 11)
-def gen(n: Nat, s: W, ints: List<&2, W>, fl: List<&2, W>) -> G:
+def gena(n: Nat, +i: U32, s: W, ints: Array<U32>, fl: Array<U32>) -> GA:
   match n:
     case 0n:
-      G{s, ints, fl}
+      GA{s, ints, fl}
     case 1n+p:
       +t1 = step(s)
       +t2 = step(t1)
-      gen(p, t2, shr1(out(t1)) <> ints, shr11(out(t2)) <> fl)
+      gena(p, (i + 1 : U32), t2, putw(ints, i, shr1(out(t1))),
+        putw(fl, i, shr11(out(t2))))
 
-# k letters, each 'a' + below(26), last drawn first in acc
-def word(k: Nat, s: W, acc: String) -> W & String:
+# The strings: their letters in one byte buffer tx, one byte a slot, each
+# string ended by a 0 (as sort.c's strings.txt once its '\n's are 0s), and
+# offs[i] where string i starts (sort.c's char **strs)
+
+type LW is Type:
+  LW{s: W, tx: Array<U32>}
+
+# k letters, each 'a' + below(26), into tx from p, then the 0
+def letters(k: Nat, s: W, tx: Array<U32>, +p: U32) -> LW:
   match k:
     case 0n:
-      (s, acc)
-    case 1n+p:
+      LW{s, Array.set(U32, tx, p, 0)}
+    case 1n+q:
       +t = step(s)
-      word(p, t, SCon{Chr{(97 + below(out(t), 26) : U32)}, acc})
+      letters(q, t, Array.set(U32, tx, p, (97 + below(out(t), 26) : U32)),
+        (p + 1 : U32))
 
 type SG is Type:
-  SG{s: W, xs: List<&2, String>}
+  SG{s: W, tx: Array<U32>, offs: Array<U32>, p: U32}
 
-def strs.put(xs: List<&2, String>, r: W & String) -> SG:
-  (s, w) = r
-  SG{s, String.reverse(w) <> xs}
+def strs.put(offs: Array<U32>, +i: U32, +p: U32, +len: U32, r: LW) -> SG:
+  LW{s, tx} = r
+  SG{s, tx, Array.set(U32, offs, i, p), (p + len + 1 : U32)}
 
-# a string: its length, 8 + below(9), then its letters
-def strs.one(xs: List<&2, String>, +t: W) -> SG:
-  strs.put(xs, word(U32.to_nat((8 + below(out(t), 9) : U32)), t, SNil{}))
-
-def strs(n: Nat, g: SG) -> SG:
+# n strings from i: each its length, 8 + below(9), then its letters
+def strs(n: Nat, +i: U32, g: SG) -> SG:
   match n:
     case 0n:
       g
-    case 1n+p:
-      SG{s, xs} = g
-      strs(p, strs.one(xs, step(s)))
-
-# The sorts' orders
-# -----------------
-
-def w.le(a: W, b: W) -> Bool:
-  match a b:
-    case W{+ah, +al} W{+bh, +bl}:
-      Bool.or((ah < bh : U32), Bool.and(U32.is_eq(ah, bh), (al <= bl : U32)))
+    case 1n+q:
+      SG{s, tx, offs, +p} = g
+      +t = step(s)
+      +len = (8 + below(out(t), 9) : U32)
+      strs(q, (i + 1 : U32),
+        strs.put(offs, i, p, len, letters(U32.to_nat(len), t, tx, p)))
 
 # The printed elements
 # --------------------
@@ -129,29 +140,6 @@ def w.le(a: W, b: W) -> Bool:
 def target(+k: Nat, +n: Nat) -> Nat:
   +i = (k * n / 10n : Nat)
   Bool.pick(Nat, (i < n : Nat), i, (n - 1n : Nat))
-
-# the elements of xs at the targets k .. 10, onto acc (the last first):
-# eq says whether xs's head (index i) is at target k, last whether k is 10
-# (the targets are distinct for n >= 11; built in reverse, since a cons
-# around the recursive call fails to emit on bend2 opt/integration 0ddff6d2)
-def pick(~A: Data, xs: List<&2, A>, +i: Nat, +k: Nat, +n: Nat, eq: Bool,
-         last: Bool, acc: List<&2, A>) -> List<&2, A>:
-  match xs eq last:
-    case Nil{} _ _:
-      acc
-    case h <> xt True{} True{}:
-      h <> acc
-    case h <> xt True{} False{}:
-      pick(~A, xt, (i + 1n : Nat), (k + 1n : Nat), n,
-        Nat.is_eq((i + 1n : Nat), target((k + 1n : Nat), n)), Nat.is_eq(k, 9n),
-        h <> acc)
-    case h <> xt False{} l:
-      pick(~A, xt, (i + 1n : Nat), k, n,
-        Nat.is_eq((i + 1n : Nat), target(k, n)), l, acc)
-
-def picks(~A: Data, xs: List<&2, A>, +n: Nat) -> List<&2, A>:
-  List.reverse(&2, A, pick(~A, xs, 0n, 0n, n, Nat.is_eq(0n, target(0n, n)),
-    False{}, Nil{}))
 
 # Printing
 # --------
@@ -301,25 +289,293 @@ def lines(ws: List<&2, W>, fs: List<&2, W>, ss: List<&2, String>) -> String:
     case _ _ _:
       ""
 
+# The numbers' sort: a bottom-up merge sort, elements as (hi, lo) at 2i, 2i + 1
+# ----------------------------------------------------------------------------
+
+type R is Type:
+  R{src: Array<U32>, ah: U32, al: U32, bh: U32, bl: U32}
+
+def rd.d(+ah: U32, +al: U32, +bh: U32, r: Array<U32> & U32) -> R:
+  (s, +bl) = r
+  R{s, ah, al, bh, bl}
+
+def rd.c(+j: U32, +ah: U32, +al: U32, r: Array<U32> & U32) -> R:
+  (s, +bh) = r
+  rd.d(ah, al, bh, Array.get(U32, s, (2 * j + 1 : U32)))
+
+def rd.b(+j: U32, +ah: U32, r: Array<U32> & U32) -> R:
+  (s, +al) = r
+  rd.c(j, ah, al, Array.get(U32, s, (2 * j : U32)))
+
+def rd.a(+i: U32, +j: U32, r: Array<U32> & U32) -> R:
+  (s, +ah) = r
+  rd.b(j, ah, Array.get(U32, s, (2 * i + 1 : U32)))
+
+def rd(src: Array<U32>, +i: U32, +j: U32) -> R:
+  rd.a(i, j, Array.get(U32, src, (2 * i : U32)))
+
+def w2.le(+ah: U32, +al: U32, +bh: U32, +bl: U32) -> Bool:
+  (ah < bh : U32) || (U32.is_eq(ah, bh) && (al <= bl : U32))
+
+type P is Type:
+  P{src: Array<U32>, dst: Array<U32>}
+
+# f elements of the merge of src's [i, m) and [j, e) into dst from k
+def mg(f: Nat, r: R, dst: Array<U32>, +i: U32, +m: U32, +j: U32, +e: U32,
+       +k: U32) -> P:
+  match f:
+    case 0n:
+      R{src, ah, al, bh, bl} = r
+      P{src, dst}
+    case 1n+p:
+      R{src, +ah, +al, +bh, +bl} = r
+      +le = Bool.or(Bool.not((j < e : U32)),
+        Bool.and((i < m : U32), w2.le(ah, al, bh, bl)))
+      +i2 = Bool.pick(U32, le, (i + 1 : U32), i)
+      +j2 = Bool.pick(U32, le, j, (j + 1 : U32))
+      mg(p, rd(src, i2, j2),
+        put2(dst, k, Bool.pick(U32, le, ah, bh), Bool.pick(U32, le, al, bl)),
+        i2, m, j2, e, (k + 1 : U32))
+
+def merge1(pr: P, +n: U32, +w: U32, +s: U32) -> P:
+  P{src, dst} = pr
+  +m = U32.min((s + w : U32), n)
+  +e = U32.min((s + 2 * w : U32), n)
+  mg(U32.to_nat((e - s : U32)), rd(src, s, m), dst, s, m, m, e, s)
+
+# c merges of width w from s, src into dst
+def pass(c: Nat, pr: P, +n: U32, +w: U32, +s: U32) -> P:
+  match c:
+    case 0n:
+      pr
+    case 1n+p:
+      pass(p, merge1(pr, n, w, s), n, w, (s + 2 * w : U32))
+
+def flip(pr: P) -> P:
+  P{a, b} = pr
+  P{b, a}
+
+def msort(f: Nat, pr: P, +n: U32, +w: U32) -> P:
+  match f:
+    case 0n:
+      pr
+    case 1n+p:
+      +c = U32.to_nat(((n + 2 * w - 1) / (2 * w) : U32))
+      msort(p, flip(pass(c, pr, n, w, 0)), n, (2 * w : U32))
+
+type AW is Type:
+  AW{a: Array<U32>, w: W}
+
+def at.l(+h: U32, r: Array<U32> & U32) -> AW:
+  (a, +l) = r
+  AW{a, W{h, l}}
+
+def at.h(+i: U32, r: Array<U32> & U32) -> AW:
+  (a, +h) = r
+  at.l(h, Array.get(U32, a, (2 * i + 1 : U32)))
+
+def at(a: Array<U32>, +t: Nat) -> AW:
+  +i = U32.from_nat(t)
+  at.h(i, Array.get(U32, a, (2 * i : U32)))
+
+def picka(c: Nat, +k: Nat, +n: Nat, r: AW, acc: List<&2, W>) -> List<&2, W>:
+  match c:
+    case 0n:
+      AW{a, w} = r
+      acc
+    case 1n+p:
+      AW{a, w} = r
+      picka(p, (k + 1n : Nat), n, at(a, target((k + 1n : Nat), n)), w <> acc)
+
+def sorted.fin(+n: Nat, pr: P) -> List<&2, W>:
+  P{s, t} = pr
+  List.reverse(&2, W, picka(11n, 0n, n, at(s, target(0n, n)), Nil{}))
+
+def sorted(+n: Nat, +d: Nat, a: Array<U32>) -> List<&2, W>:
+  +n32 = U32.from_nat(n)
+  +passes = (U32.log2((n32 - 1 : U32)) + 1n : Nat)
+  sorted.fin(n, msort(passes, P{a, Array.new(U32, d, 0)}, n32, 1))
+
+# The strings' sort: the same merge sort on the offsets, by strcmp
+# -----------------------------------------------------------------
+
+type T2 is Type:
+  T2{tx: Array<U32>, x: U32, y: U32}
+
+def rd2.b(+x: U32, r: Array<U32> & U32) -> T2:
+  (tx, +y) = r
+  T2{tx, x, y}
+
+def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
+  (tx, +x) = r
+  rd2.b(x, Array.get(U32, tx, j))
+
+def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
+  rd2.a(j, Array.get(U32, tx, i))
+
+# strcmp(tx + a, tx + b) <= 0, f bytes at most: x and y the bytes at a and
+# b; at the first that differ, or at a 0 in both, it is x <= y
+type TB is Type:
+  TB{tx: Array<U32>, le: Bool}
+
+# done: a pair of bytes that differ, or a 0 in both, was met, and le is
+# what it said
+def scmp(f: Nat, done: Bool, le: Bool, +a: U32, +b: U32, r: T2) -> TB:
+  match f done:
+    case 1n+q False{}:
+      T2{tx, +x, +y} = r
+      scmp(q, U32.is_ne(x, y) || U32.is_zero(x), (x <= y : U32), (a + 1 : U32),
+        (b + 1 : U32), rd2(tx, (a + 1 : U32), (b + 1 : U32)))
+    case _ _:
+      T2{tx, x, y} = r
+      TB{tx, le}
+
+type R1 is Type:
+  R1{src: Array<U32>, a: U32, b: U32}
+
+def rd1.b(+a: U32, r: Array<U32> & U32) -> R1:
+  (s, +b) = r
+  R1{s, a, b}
+
+def rd1.a(+j: U32, r: Array<U32> & U32) -> R1:
+  (s, +a) = r
+  rd1.b(a, Array.get(U32, s, j))
+
+def rd1(src: Array<U32>, +i: U32, +j: U32) -> R1:
+  rd1.a(j, Array.get(U32, src, i))
+
+type SP is Type:
+  SP{tx: Array<U32>, src: Array<U32>, dst: Array<U32>}
+
+# A merge step's view: the heads a (at i) and b (at j) of the two runs and
+# whether a goes first (le)
+type SR is Type:
+  SR{src: Array<U32>, tx: Array<U32>, a: U32, b: U32, le: Bool}
+
+def look.t(src: Array<U32>, +a: U32, +b: U32, tb: TB) -> SR:
+  TB{tx, le} = tb
+  SR{src, tx, a, b, le}
+
+# l: the left run has elements left; r: the right one has
+def look.c(src: Array<U32>, +a: U32, +b: U32, l: Bool, r: Bool, tx: Array<U32>) -> SR:
+  match l r:
+    case True{} True{}:
+      look.t(src, a, b, scmp(18n, False{}, True{}, a, b, rd2(tx, a, b)))
+    case l2 _:
+      SR{src, tx, a, b, l2}
+
+def look.r(+i: U32, +m: U32, +j: U32, +e: U32, tx: Array<U32>, r: R1) -> SR:
+  R1{src, +a, +b} = r
+  look.c(src, a, b, (i < m : U32), (j < e : U32), tx)
+
+def look(src: Array<U32>, tx: Array<U32>, +i: U32, +m: U32, +j: U32, +e: U32) -> SR:
+  look.r(i, m, j, e, tx, rd1(src, i, j))
+
+# f elements of the merge of src's [i, m) and [j, e) into dst from k
+def smg(f: Nat, s: SR, dst: Array<U32>, +i: U32, +m: U32, +j: U32, +e: U32,
+        +k: U32) -> SP:
+  match f:
+    case 0n:
+      SR{src, tx, a, b, le} = s
+      SP{tx, src, dst}
+    case 1n+p:
+      SR{src, tx, +a, +b, +le} = s
+      +i2 = Bool.pick(U32, le, (i + 1 : U32), i)
+      +j2 = Bool.pick(U32, le, j, (j + 1 : U32))
+      smg(p, look(src, tx, i2, m, j2, e),
+        Array.set(U32, dst, k, Bool.pick(U32, le, a, b)), i2, m, j2, e, (k + 1 : U32))
+
+def smerge1(pr: SP, +n: U32, +w: U32, +s: U32) -> SP:
+  SP{tx, src, dst} = pr
+  +m = U32.min((s + w : U32), n)
+  +e = U32.min((s + 2 * w : U32), n)
+  smg(U32.to_nat((e - s : U32)), look(src, tx, s, m, m, e), dst, s, m, m, e, s)
+
+def spass(c: Nat, pr: SP, +n: U32, +w: U32, +s: U32) -> SP:
+  match c:
+    case 0n:
+      pr
+    case 1n+p:
+      spass(p, smerge1(pr, n, w, s), n, w, (s + 2 * w : U32))
+
+def sflip(pr: SP) -> SP:
+  SP{t, a, b} = pr
+  SP{t, b, a}
+
+def smsort(f: Nat, pr: SP, +n: U32, +w: U32) -> SP:
+  match f:
+    case 0n:
+      pr
+    case 1n+p:
+      +c = U32.to_nat(((n + 2 * w - 1) / (2 * w) : U32))
+      smsort(p, sflip(spass(c, pr, n, w, 0)), n, (2 * w : U32))
+
+# The picked strings, read back from the buffer up to their 0
+type TS is Type:
+  TS{tx: Array<U32>, s: String}
+
+# done: the 0 was read
+def cstr(f: Nat, done: Bool, +p: U32, +acc: String, r: Array<U32> & U32) -> TS:
+  match f done:
+    case 1n+q False{}:
+      (tx, +c) = r
+      +z = U32.is_zero(c)
+      cstr(q, z, (p + 1 : U32), Bool.pick(String, z, acc, SCon{Chr{c}, acc}),
+        Array.get(U32, tx, (p + 1 : U32)))
+    case _ _:
+      (tx, c) = r
+      TS{tx, String.reverse(acc)}
+
+type AS is Type:
+  AS{tx: Array<U32>, offs: Array<U32>, acc: List<&2, String>}
+
+def spick.s(offs: Array<U32>, acc: List<&2, String>, r: TS) -> AS:
+  TS{tx, w} = r
+  AS{tx, offs, w <> acc}
+
+def spick.o(tx: Array<U32>, acc: List<&2, String>, r: Array<U32> & U32) -> AS:
+  (offs, +o) = r
+  spick.s(offs, acc, cstr(18n, False{}, o, SNil{}, Array.get(U32, tx, o)))
+
+def spick(c: Nat, +k: Nat, +n: Nat, s: AS) -> List<&2, String>:
+  match c:
+    case 0n:
+      AS{tx, offs, acc} = s
+      List.reverse(&2, String, acc)
+    case 1n+p:
+      AS{tx, offs, acc} = s
+      spick(p, (k + 1n : Nat), n, spick.o(tx, acc,
+        Array.get(U32, offs, U32.from_nat(target(k, n)))))
+
+def ssorted.fin(+n: Nat, pr: SP) -> List<&2, String>:
+  SP{tx, s, t} = pr
+  spick(11n, 0n, n, AS{tx, s, Nil{}})
+
+def ssorted(+n: Nat, +d: Nat, g: SG) -> List<&2, String>:
+  SG{s, tx, offs, p} = g
+  +n32 = U32.from_nat(n)
+  +passes = (U32.log2((n32 - 1 : U32)) + 1n : Nat)
+  ssorted.fin(n, smsort(passes, SP{tx, offs, Array.new(U32, d, 0)}, n32, 1))
+
 # The program
 # -----------
 
-def run.strs(ints: List<&2, W>, fl: List<&2, W>, +n: Nat, +ns: Nat, g: SG) ->
-  String:
-  SG{s, xs} = g
-  lines(
-    picks(~W, List.sort(~W, ~w.le, ints), n),
-    picks(~W, List.sort(~W, ~w.le, fl), n),
-    picks(~String, List.sort(~String, ~String.is_le, xs), ns))
+def depth(+x: Nat) -> Nat:
+  (U32.log2(U32.from_nat((x - 1n : Nat))) + 1n : Nat)
 
-def run(+n: Nat, +ns: Nat, g: G) -> String:
-  G{s, ints, fl} = g
-  run.strs(ints, fl, n, ns, strs(ns, SG{s, Nil{}}))
+def run(+n: Nat, +ns: Nat, g: GA) -> String:
+  GA{s, ints, fl} = g
+  +ds = depth(ns)
+  lines(sorted(n, depth((2n * n : Nat)), ints), sorted(n, depth((2n * n : Nat)), fl),
+    ssorted(ns, ds, strs(ns, 0, SG{s, Array.new(U32, depth((17n * ns : Nat)), 0),
+      Array.new(U32, ds, 0), 0})))
 
 def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
     +k : Nat = List.length(&1, String, args)
-    +n : Nat = Nat.mul(400000n, k)
-    +ns : Nat = Nat.mul(80000n, k)
-    IO.write(run(n, ns, gen(n, W{0, 5150}, Nil{}, Nil{})))
+    +n : Nat = Nat.mul(5000000n, k)
+    +ns : Nat = Nat.mul(1000000n, k)
+    +d : Nat = depth((2n * n : Nat))
+    IO.write(run(n, ns, gena(n, 0, W{0, 5150}, Array.new(U32, d, 0),
+      Array.new(U32, d, 0))))

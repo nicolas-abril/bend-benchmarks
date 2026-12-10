@@ -13,7 +13,10 @@
 # their index, all of them looked up. Prints `inserted`, `found`, `left` and
 # `strings` lines as hashmap.c does. n = 2,000,000 times the length of IO.args,
 # the input 5n / 2 integers and n / 2 strings (calx's size: n = 2,000,000 on 5,000,000
-# and 1,000,000). A 64-bit key is its high and low U32 halves.
+# and 1,000,000). A 64-bit key is its high and low U32 halves. The strings
+# are bytes in one Array<U32> (one a slot, each ended by a 0, as hashmap.c
+# reads strings.txt), words[i] their offsets; the string map's slots are
+# three arrays (key offset, length, value), keys pointing into the text.
 
 import Base
 
@@ -95,34 +98,44 @@ def skip(c: Nat, s: W) -> W:
     case 1n+p:
       skip(p, step(s))
 
-# k letters, each 'a' + below(26), last drawn first in acc
-def word(k: Nat, s: W, acc: String) -> W & String:
+# The strings, as strings.txt holds them once hashmap.c has read it: the
+# bytes of each, one per slot of tx, followed by a 0 (the C's '\n' made a
+# 0), and words[i] the offset of string i in tx (the C's char *words[])
+
+type SW is Type:
+  SW{s: W, tx: Array<U32>}
+
+# k letters, each 'a' + below(26), written at p .., then the 0
+def letters(k: Nat, s: W, tx: Array<U32>, +p: U32) -> SW:
   match k:
     case 0n:
-      (s, acc)
-    case 1n+p:
+      SW{s, Array.set(U32, tx, p, 0)}
+    case 1n+q:
       +t = step(s)
-      word(p, t, SCon{Chr{(97 + below(out(t), 26) : U32)}, acc})
+      letters(q, t, Array.set(U32, tx, p, (97 + below(out(t), 26) : U32)),
+        (p + 1 : U32))
 
 type SG is Type:
-  SG{s: W, xs: List<&2, String>}
+  SG{s: W, tx: Array<U32>, ws: Array<U32>, p: U32}
 
-def strs.put(xs: List<&2, String>, r: W & String) -> SG:
-  (s, w) = r
-  SG{s, String.reverse(w) <> xs}
+def strs.put(ws: Array<U32>, +i: U32, +p: U32, +k: U32, r: SW) -> SG:
+  SW{s, tx} = r
+  SG{s, tx, Array.set(U32, ws, i, p), (p + k + 1 : U32)}
 
-# a string: its length, 8 + below(9), then its letters
-def strs.one(xs: List<&2, String>, +t: W) -> SG:
-  strs.put(xs, word(U32.to_nat((8 + below(out(t), 9) : U32)), t, SNil{}))
+# string i: its length, 8 + below(9), then its letters, at p
+def strs.one(g: SG, +i: U32) -> SG:
+  SG{s, tx, ws, +p} = g
+  +t = step(s)
+  +k = (8 + below(out(t), 9) : U32)
+  strs.put(ws, i, p, k, letters(U32.to_nat(k), t, tx, p))
 
-# n strings, the last first
-def strs(n: Nat, g: SG) -> SG:
-  match n:
+# strings i .. i + c - 1
+def strs(c: Nat, +i: U32, g: SG) -> SG:
+  match c:
     case 0n:
       g
-    case 1n+p:
-      SG{s, xs} = g
-      strs(p, strs.one(xs, step(s)))
+    case 1n+q:
+      strs(q, (i + 1 : U32), strs.one(g, i))
 
 # The integer map
 # ---------------
@@ -428,182 +441,345 @@ def tot.sum(t: Tot) -> Nat:
 # The string map
 # --------------
 
-# keys (SNil for an empty slot) and values, cap slots, len keys
-type SM is Type:
-  SM{keys: Array<String>, vals: Array<U32>, cap: U32, len: U32}
+# StrSlot's fields as three arrays: the key (its offset in tx plus 1, 0 for
+# an empty slot), its length and its value; cap slots, len keys. A key
+# points into tx (the C copies it into a malloc'd string).
+type HM is Type:
+  HM{ks: Array<U32>, ls: Array<U32>, vs: Array<U32>, cap: U32, len: U32}
 
-# FNV-1a's low 32 bits: the low bits of the 64-bit hash depend only on the
-# low bits of its offset basis (0xcbf29ce484222325) and prime (0x100000001b3)
-def fnv(s: String, +h: U32) -> U32:
-  match s:
-    case SNil{}:
-      h
-    case SCon{Chr{+c}, t}:
-      fnv(t, ((h .^. c) * 435 : U32))
+# strlen: the bytes from p up to the 0 (at most f)
+type TL is Type:
+  TL{tx: Array<U32>, n: U32}
 
-type SPr is Type:
-  SEmpty{keys: Array<String>, at: U32}
-  SHit{keys: Array<String>, at: U32}
-  SNext{keys: Array<String>, at: U32}
+type TZ is Type:
+  TZ{tx: Array<U32>, z: Bool}
 
-def slook.c(keys: Array<String>, +at: U32, empty: Bool, eq: Bool) -> SPr:
-  match empty eq:
-    case True{} _:
-      SEmpty{keys, at}
-    case False{} True{}:
-      SHit{keys, at}
-    case False{} False{}:
-      SNext{keys, at}
+def rdz(r: Array<U32> & U32) -> TZ:
+  (tx, +c) = r
+  TZ{tx, U32.is_zero(c)}
 
-def slook.k(+at: U32, +w: String, r: Array<String> & String) -> SPr:
-  (keys, +k) = r
-  slook.c(keys, at, String.is_empty(k), String.eq(k, w))
+def slen(f: Nat, t: TZ, +p: U32, +n: U32) -> TL:
+  match f t:
+    case _ TZ{tx, True{}}:
+      TL{tx, n}
+    case 0n TZ{tx, False{}}:
+      TL{tx, n}
+    case 1n+g TZ{tx, False{}}:
+      slen(g, rdz(Array.get(U32, tx, (p + 1 : U32))), (p + 1 : U32), (n + 1 : U32))
 
-def slook(keys: Array<String>, +at: U32, +w: String) -> SPr:
-  slook.k(at, w, Array.get(String, keys, at))
+def strlen(tx: Array<U32>, +p: U32) -> TL:
+  slen(32n, rdz(Array.get(U32, tx, p)), p, 0)
 
-type SRes is Type:
-  SRes{keys: Array<String>, at: U32, found: Bool}
+# FNV-1a's low 32 bits over the k bytes at i: the low bits of the 64-bit
+# hash depend only on the low bits of its offset basis (0xcbf29ce484222325)
+# and prime (0x100000001b3)
+type TH is Type:
+  TH{tx: Array<U32>, h: U32}
 
-def sprobe(fuel: Nat, p: SPr, +mask: U32, +w: String) -> SRes:
-  match fuel p:
-    case _ SEmpty{keys, at}:
-      SRes{keys, at, False{}}
-    case _ SHit{keys, at}:
-      SRes{keys, at, True{}}
-    case 0n SNext{keys, at}:
-      SRes{keys, at, False{}}
-    case 1n+f SNext{keys, +at}:
-      sprobe(f, slook(keys, ((at + 1) .&. mask : U32), w), mask, w)
+def fnvr(k: Nat, +h: U32, +i: U32, r: Array<U32> & U32) -> TH:
+  match k:
+    case 0n:
+      (tx, c) = r
+      TH{tx, h}
+    case 1n+q:
+      (tx, +c) = r
+      fnvr(q, ((h .^. c) * 435 : U32), (i + 1 : U32),
+        Array.get(U32, tx, (i + 1 : U32)))
 
-def ssearch(keys: Array<String>, +cap: U32, +w: String) -> SRes:
-  sprobe(fuel(cap), slook(keys, (fnv(w, 2216829733) .&. (cap - 1) : U32), w),
-    (cap - 1 : U32), w)
+def hash(tx: Array<U32>, +st: U32, +wl: U32) -> TH:
+  fnvr(U32.to_nat(wl), 2216829733, st, Array.get(U32, tx, st))
 
-# the doubling: every key moved to the first empty slot from its home
-def smove.at(vals: Array<U32>, +w: String, +v: U32, r: SRes) -> SM:
-  SRes{keys, +at, f} = r
-  SM{Array.set(String, keys, at, w), Array.set(U32, vals, at, v), 0, 0}
+# memcmp: whether the k bytes at i and j are equal (the pair at i, j read
+# in r)
+type T2 is Type:
+  T2{tx: Array<U32>, a: U32, b: U32}
 
-def smove.put(m: SM, +w: String, +v: U32) -> SM:
-  SM{keys, vals, +cap, len} = m
-  smove.at(vals, w, v, ssearch(keys, cap, w))
+def rd2.b(+a: U32, r: Array<U32> & U32) -> T2:
+  (tx, +b) = r
+  T2{tx, a, b}
 
-def smove.cap(+cap: U32, +len: U32, m: SM) -> SM:
-  SM{keys, vals, c, l} = m
-  SM{keys, vals, cap, len}
+def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
+  (tx, +a) = r
+  rd2.b(a, Array.get(U32, tx, j))
 
-def smove.if(empty: Bool, m: SM, +w: String, +v: U32) -> SM:
-  match empty:
+def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
+  rd2.a(j, Array.get(U32, tx, i))
+
+type TB is Type:
+  TB{tx: Array<U32>, eq: Bool}
+
+def req(k: Nat, eq: Bool, +i: U32, +j: U32, r: T2) -> TB:
+  match k eq:
+    case _ False{}:
+      T2{tx, a, b} = r
+      TB{tx, False{}}
+    case 0n True{}:
+      T2{tx, a, b} = r
+      TB{tx, True{}}
+    case 1n+q True{}:
+      T2{tx, +a, +b} = r
+      req(q, U32.is_eq(a, b), (i + 1 : U32), (j + 1 : U32),
+        rd2(tx, (i + 1 : U32), (j + 1 : U32)))
+
+# What a probe finds at slot at: empty, the key (same length, same bytes),
+# or another key
+type Pb is Type:
+  QEmpty{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, vs: Array<U32>, at: U32}
+  QHit{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, vs: Array<U32>, at: U32}
+  QNext{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, vs: Array<U32>, at: U32}
+
+def slook.h(eq: Bool, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+           vs: Array<U32>, +at: U32) -> Pb:
+  match eq:
     case True{}:
-      m
+      QHit{tx, ks, ls, vs, at}
     case False{}:
-      SM{keys, vals, +cap, +len} = m
-      smove.cap(cap, len, smove.put(SM{keys, vals, cap, len}, w, v))
+      QNext{tx, ks, ls, vs, at}
 
-type SMv is Type:
-  SMv{keys: Array<String>, vals: Array<U32>, m: SM}
+def slook.r(ks: Array<U32>, ls: Array<U32>, vs: Array<U32>, +at: U32, tb: TB) -> Pb:
+  TB{tx, eq} = tb
+  slook.h(eq, tx, ks, ls, vs, at)
 
-def smove.v(keys: Array<String>, m: SM, +w: String, r: Array<U32> & U32) ->
-  SMv:
-  (vals, +v) = r
-  SMv{keys, vals, smove.if(String.is_empty(w), m, w, v)}
+def slook.q(same: Bool, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+           vs: Array<U32>, +at: U32, +st: U32, +wl: U32, +k: U32) -> Pb:
+  match same:
+    case True{}:
+      slook.r(ks, ls, vs, at, req(U32.to_nat(wl), True{}, (k - 1 : U32), st,
+        rd2(tx, (k - 1 : U32), st)))
+    case False{}:
+      QNext{tx, ks, ls, vs, at}
 
-def smove.k(vals: Array<U32>, m: SM, +i: U32, r: Array<String> & String) ->
-  SMv:
-  (keys, +w) = r
-  smove.v(keys, m, w, Array.get(U32, vals, i))
+def slook.l(tx: Array<U32>, ks: Array<U32>, vs: Array<U32>, +at: U32, +st: U32,
+           +wl: U32, +k: U32, r: Array<U32> & U32) -> Pb:
+  (ls, +l) = r
+  slook.q(U32.is_eq(l, wl), tx, ks, ls, vs, at, st, wl, k)
 
-def smove(c: Nat, +i: U32, s: SMv) -> SM:
+def slook.e(e: Bool, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+           vs: Array<U32>, +at: U32, +st: U32, +wl: U32, +k: U32) -> Pb:
+  match e:
+    case True{}:
+      QEmpty{tx, ks, ls, vs, at}
+    case False{}:
+      slook.l(tx, ks, vs, at, st, wl, k, Array.get(U32, ls, at))
+
+def slook.k(tx: Array<U32>, ls: Array<U32>, vs: Array<U32>, +at: U32, +st: U32,
+           +wl: U32, r: Array<U32> & U32) -> Pb:
+  (ks, +k) = r
+  slook.e(U32.is_zero(k), tx, ks, ls, vs, at, st, wl, k)
+
+# slot at, for the wl bytes at st
+def slook(tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, vs: Array<U32>,
+         +at: U32, +st: U32, +wl: U32) -> Pb:
+  slook.k(tx, ls, vs, at, st, wl, Array.get(U32, ks, at))
+
+# the probe: on from the home slot until the key or an empty slot (fuel:
+# one more than the slots)
+def hprobe(f: Nat, p: Pb, +mask: U32, +st: U32, +wl: U32) -> Pb:
+  match f p:
+    case _ QEmpty{tx, ks, ls, vs, at}:
+      QEmpty{tx, ks, ls, vs, at}
+    case _ QHit{tx, ks, ls, vs, at}:
+      QHit{tx, ks, ls, vs, at}
+    case 0n QNext{tx, ks, ls, vs, at}:
+      QNext{tx, ks, ls, vs, at}
+    case 1n+g QNext{tx, ks, ls, vs, +at}:
+      hprobe(g, slook(tx, ks, ls, vs, ((at + 1) .&. mask : U32), st, wl), mask, st, wl)
+
+# The doubling: every key moved to the first empty slot from its home
+type EF is Type:
+  EF{ks: Array<U32>, at: U32, e: Bool}
+
+def ef.k(+at: U32, r: Array<U32> & U32) -> EF:
+  (ks, +k) = r
+  EF{ks, at, U32.is_zero(k)}
+
+def ef(ks: Array<U32>, +at: U32) -> EF:
+  ef.k(at, Array.get(U32, ks, at))
+
+def efind(f: Nat, r: EF, +mask: U32) -> EF:
+  match f r:
+    case _ EF{ks, at, True{}}:
+      EF{ks, at, True{}}
+    case 0n EF{ks, at, e}:
+      EF{ks, at, e}
+    case 1n+g EF{ks, +at, False{}}:
+      efind(g, ef(ks, ((at + 1) .&. mask : U32)), mask)
+
+type XH is Type:
+  XH{tx: Array<U32>, hm: HM}
+
+type MV is Type:
+  MV{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, vs: Array<U32>, hm: HM}
+
+def mv.put(+k: U32, +l: U32, +v: U32, tx: Array<U32>, ks: Array<U32>,
+           ls: Array<U32>, vs: Array<U32>, +ncap: U32, +nlen: U32,
+           nls: Array<U32>, nvs: Array<U32>, r: EF) -> MV:
+  EF{nks, +at, e} = r
+  MV{tx, ks, ls, vs, HM{Array.set(U32, nks, at, k), Array.set(U32, nls, at, l),
+    Array.set(U32, nvs, at, v), ncap, nlen}}
+
+def mv.h(+k: U32, +l: U32, +v: U32, ks: Array<U32>, ls: Array<U32>,
+         vs: Array<U32>, hm: HM, th: TH) -> MV:
+  HM{nks, nls, nvs, +ncap, +nlen} = hm
+  TH{tx, +h} = th
+  mv.put(k, l, v, tx, ks, ls, vs, ncap, nlen, nls, nvs,
+    efind(fuel(ncap), ef(nks, (h .&. (ncap - 1) : U32)), (ncap - 1 : U32)))
+
+def mv.c(+k: U32, +l: U32, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+         hm: HM, r: Array<U32> & U32) -> MV:
+  (vs, +v) = r
+  mv.h(k, l, v, ks, ls, vs, hm, hash(tx, (k - 1 : U32), l))
+
+def mv.l(+j: U32, +k: U32, tx: Array<U32>, ks: Array<U32>, vs: Array<U32>,
+         hm: HM, r: Array<U32> & U32) -> MV:
+  (ls, +l) = r
+  mv.c(k, l, tx, ks, ls, hm, Array.get(U32, vs, j))
+
+def mv.e(e: Bool, +j: U32, +k: U32, tx: Array<U32>, ks: Array<U32>,
+         ls: Array<U32>, vs: Array<U32>, hm: HM) -> MV:
+  match e:
+    case True{}:
+      MV{tx, ks, ls, vs, hm}
+    case False{}:
+      mv.l(j, k, tx, ks, vs, hm, Array.get(U32, ls, j))
+
+def mv.k(+j: U32, tx: Array<U32>, ls: Array<U32>, vs: Array<U32>, hm: HM,
+         r: Array<U32> & U32) -> MV:
+  (ks, +k) = r
+  mv.e(U32.is_zero(k), j, k, tx, ks, ls, vs, hm)
+
+def mv.one(+j: U32, s: MV) -> MV:
+  MV{tx, ks, ls, vs, hm} = s
+  mv.k(j, tx, ls, vs, hm, Array.get(U32, ks, j))
+
+def mv(c: Nat, +j: U32, s: MV) -> XH:
   match c:
     case 0n:
-      SMv{keys, vals, m} = s
-      m
-    case 1n+p:
-      SMv{keys, vals, m} = s
-      smove(p, (i + 1 : U32), smove.k(vals, m, i, Array.swap(String, keys, i, SNil{})))
+      MV{tx, ks, ls, vs, hm} = s
+      XH{tx, hm}
+    case 1n+q:
+      mv(q, (j + 1 : U32), mv.one(j, s))
 
-def sgrow(m: SM) -> SM:
-  SM{keys, vals, +cap, +len} = m
+def sgrow(tx: Array<U32>, hm: HM) -> XH:
+  HM{ks, ls, vs, +cap, +len} = hm
   +nc = (cap * 2 : U32)
   +d = U32.log2(nc)
-  smove(U32.to_nat(cap), 0, SMv{keys, vals,
-    SM{Array.new(String, d, SNil{}), Array.new(U32, d, 0), nc, len}})
+  mv(U32.to_nat(cap), 0, MV{tx, ks, ls, vs,
+    HM{Array.new(U32, d, 0), Array.new(U32, d, 0), Array.new(U32, d, 0), nc, len}})
 
-def sgrow.if(big: Bool, m: SM) -> SM:
+def sgrow.if(big: Bool, tx: Array<U32>, hm: HM) -> XH:
   match big:
     case True{}:
-      sgrow(m)
+      sgrow(tx, hm)
     case False{}:
-      m
+      XH{tx, hm}
 
-def sins.at(vals: Array<U32>, +cap: U32, +len: U32, +w: String, +v: U32,
-            r: SRes) -> SM:
-  SRes{keys, +at, found} = r
-  match found:
-    case True{}:
-      SM{keys, Array.set(U32, vals, at, v), cap, len}
-    case False{}:
-      +l = (len + 1 : U32)
-      sgrow.if((l * 2 > cap : U32),
-        SM{Array.set(String, keys, at, w), Array.set(U32, vals, at, v), cap, l})
+# The passes over the strings: the text, words, the map, hits and the sum
+type ST is Type:
+  ST{tx: Array<U32>, ws: Array<U32>, hm: HM, hits: Nat, sum: Nat}
 
-def sins.one(m: SM, +w: String, +v: U32) -> SM:
-  SM{keys, vals, +cap, +len} = m
-  sins.at(vals, cap, len, w, v, ssearch(keys, cap, w))
+def st.of(ws: Array<U32>, +h: Nat, +x: Nat, r: XH) -> ST:
+  XH{tx, hm} = r
+  ST{tx, ws, hm, h, x}
 
-# the first c strings inserted, string i with value i
-def sins(c: Nat, ws: List<&2, String>, +i: U32, m: SM) -> SM:
-  match c ws:
-    case 0n _:
-      m
-    case 1n+p Nil{}:
-      m
-    case 1n+p w <> t:
-      sins(p, t, (i + 1 : U32), sins.one(m, w, i))
+# words[i] inserted with value i: a key already there gets the new value; a
+# new one goes in the empty slot that ended the probe, the map doubled once
+# more than half full
+def sins.r(+i: U32, ws: Array<U32>, +w: U32, +wl: U32, +cap: U32, +n: U32,
+           p: Pb) -> ST:
+  match p:
+    case QHit{tx, ks, ls, vs, +at}:
+      ST{tx, ws, HM{ks, ls, Array.set(U32, vs, at, i), cap, n}, 0n, 0n}
+    case QEmpty{tx, ks, ls, vs, +at}:
+      +l = (n + 1 : U32)
+      st.of(ws, 0n, 0n, sgrow.if((l * 2 > cap : U32), tx,
+        HM{Array.set(U32, ks, at, (w + 1 : U32)), Array.set(U32, ls, at, wl),
+          Array.set(U32, vs, at, i), cap, l}))
+    case QNext{tx, ks, ls, vs, at}:
+      ST{tx, ws, HM{ks, ls, vs, cap, n}, 0n, 0n}
 
-type SL is Type:
-  SL{m: SM, hits: Nat, sum: Nat}
+def sins.h(+i: U32, ws: Array<U32>, hm: HM, +w: U32, +wl: U32, th: TH) -> ST:
+  HM{ks, ls, vs, +cap, +n} = hm
+  TH{tx, +h} = th
+  sins.r(i, ws, w, wl, cap, n, hprobe(fuel(cap),
+    slook(tx, ks, ls, vs, (h .&. (cap - 1) : U32), w, wl), (cap - 1 : U32), w, wl))
 
-def sget.v(keys: Array<String>, +cap: U32, +len: U32, +hits: Nat, +sum: Nat,
-           r: Array<U32> & U32) -> SL:
-  (vals, +v) = r
-  SL{SM{keys, vals, cap, len}, (hits + 1n : Nat), (sum + U32.to_nat(v) : Nat)}
+def sins.l(+i: U32, ws: Array<U32>, hm: HM, +w: U32, r: TL) -> ST:
+  TL{tx, +wl} = r
+  sins.h(i, ws, hm, w, wl, hash(tx, w, wl))
 
-def sget.at(vals: Array<U32>, +cap: U32, +len: U32, +hits: Nat, +sum: Nat,
-            r: SRes) -> SL:
-  SRes{keys, +at, found} = r
-  match found:
-    case True{}:
-      sget.v(keys, cap, len, hits, sum, Array.get(U32, vals, at))
-    case False{}:
-      SL{SM{keys, vals, cap, len}, hits, sum}
+def sins.w(+i: U32, tx: Array<U32>, hm: HM, r: Array<U32> & U32) -> ST:
+  (ws, +w) = r
+  sins.l(i, ws, hm, w, strlen(tx, w))
 
-def sget.one(+hits: Nat, +sum: Nat, m: SM, +w: String) -> SL:
-  SM{keys, vals, +cap, +len} = m
-  sget.at(vals, cap, len, hits, sum, ssearch(keys, cap, w))
-
-# every string looked up: hits and the sum of their values
-def sget(ws: List<&2, String>, s: SL) -> SL:
-  match ws:
-    case Nil{}:
+# words i .. i + c - 1 inserted
+def sins(c: Nat, +i: U32, s: ST) -> ST:
+  match c:
+    case 0n:
       s
-    case w <> t:
-      SL{m, +hits, +sum} = s
-      sget(t, sget.one(hits, sum, m, w))
+    case 1n+q:
+      ST{tx, ws, hm, h, x} = s
+      sins(q, (i + 1 : U32), sins.w(i, tx, hm, Array.get(U32, ws, i)))
+
+# words[i] looked up: on a hit, its value summed
+def sget.v(tx: Array<U32>, ws: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+           +cap: U32, +n: U32, +h: Nat, +x: Nat, r: Array<U32> & U32) -> ST:
+  (vs, +v) = r
+  ST{tx, ws, HM{ks, ls, vs, cap, n}, (h + 1n : Nat), (x + U32.to_nat(v) : Nat)}
+
+def sget.r(ws: Array<U32>, +cap: U32, +n: U32, +h: Nat, +x: Nat, p: Pb) -> ST:
+  match p:
+    case QHit{tx, ks, ls, vs, +at}:
+      sget.v(tx, ws, ks, ls, cap, n, h, x, Array.get(U32, vs, at))
+    case QEmpty{tx, ks, ls, vs, at}:
+      ST{tx, ws, HM{ks, ls, vs, cap, n}, h, x}
+    case QNext{tx, ks, ls, vs, at}:
+      ST{tx, ws, HM{ks, ls, vs, cap, n}, h, x}
+
+def sget.h(ws: Array<U32>, hm: HM, +h: Nat, +x: Nat, +w: U32, +wl: U32,
+           th: TH) -> ST:
+  HM{ks, ls, vs, +cap, +n} = hm
+  TH{tx, +hv} = th
+  sget.r(ws, cap, n, h, x, hprobe(fuel(cap),
+    slook(tx, ks, ls, vs, (hv .&. (cap - 1) : U32), w, wl), (cap - 1 : U32), w, wl))
+
+def sget.l(ws: Array<U32>, hm: HM, +h: Nat, +x: Nat, +w: U32, r: TL) -> ST:
+  TL{tx, +wl} = r
+  sget.h(ws, hm, h, x, w, wl, hash(tx, w, wl))
+
+def sget.w(tx: Array<U32>, hm: HM, +h: Nat, +x: Nat, r: Array<U32> & U32) -> ST:
+  (ws, +w) = r
+  sget.l(ws, hm, h, x, w, strlen(tx, w))
+
+# words i .. i + c - 1 looked up
+def sget(c: Nat, +i: U32, s: ST) -> ST:
+  match c:
+    case 0n:
+      s
+    case 1n+q:
+      ST{tx, ws, hm, +h, +x} = s
+      sget(q, (i + 1 : U32), sget.w(tx, hm, h, x, Array.get(U32, ws, i)))
 
 # The program
 # -----------
 
-def show.sl(s: SL) -> String:
-  SL{m, +hits, +sum} = s
-  SM{k, v, c, +len} = m
+def show.st(s: ST) -> String:
+  ST{tx, ws, hm, +hits, +sum} = s
+  HM{ks, ls, vs, cap, +len} = hm
   "strings " ++ U32.show(len) ++ " " ++ Nat.show(hits) ++ " " ++ Nat.show(sum) ++ "\n"
 
+def run.st(+ns: Nat, s: ST) -> String:
+  ST{tx, ws, hm, h, x} = s
+  show.st(sget(ns, 0, sins((ns / 2n : Nat), 0, ST{tx, ws, hm, 0n, 0n})))
+
 def run.strs(+ns: Nat, g: SG) -> String:
-  SG{s, xs} = g
-  +ws = List.reverse(&2, String, xs)
-  show.sl(sget(ws, SL{sins((ns / 2n : Nat), ws, 0, SM{Array.new(String, 4n, SNil{}), Array.new(U32, 4n, 0), 16, 0}), 0n, 0n}))
+  SG{s, tx, ws, p} = g
+  run.st(ns, ST{tx, ws, HM{Array.new(U32, 4n, 0), Array.new(U32, 4n, 0),
+    Array.new(U32, 4n, 0), 16, 0}, 0n, 0n})
+
+# the depth of an array of at least k slots
+def depth(+k: Nat) -> Nat:
+  (U32.log2(U32.from_nat((k - 1n : Nat))) + 1n : Nat)
 
 def show.left(+len: U32, +hits: Nat, t: Tot) -> String:
   "left " ++ U32.show(len) ++ " " ++ Nat.show(hits) ++ " " ++ Nat.show(tot.sum(t)) ++ "\n"
@@ -627,11 +803,11 @@ def run(+n: Nat, g: GI) -> String:
   +ns = (n / 2n : Nat)
   run.found(n, get((2n * n : Nat), 0,
       ins(n, 0, Ps{ints, IM{[0 : U32^6n], 16, 0, 0}, 0n, 0n})))
-    ++ run.strs(ns, strs(ns, SG{skip(n, s), Nil{}}))
+    ++ run.strs(ns, strs(ns, 0, SG{skip(n, s), Array.new(U32, depth((17n * ns : Nat)), 0),
+      Array.new(U32, depth(ns), 0), 0}))
 
 def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
     +n : Nat = Nat.mul(2000000n, List.length(&1, String, args))
-    +d : Nat = Nat.add(U32.log2(U32.from_nat(Nat.sub(Nat.mul(4n, n), 1n))), 1n)
-    IO.write(run(n, gen((2n * n : Nat), 0, W{0, 5150}, Array.new(U32, d, 0))))
+    IO.write(run(n, gen((2n * n : Nat), 0, W{0, 5150}, Array.new(U32, depth((4n * n : Nat)), 0))))
