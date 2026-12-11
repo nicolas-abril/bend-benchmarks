@@ -284,9 +284,18 @@ Prints `Util.summarizeArraySlice 12` of the neighbours, as `main.sml` does.
 Deviations:
 - `Util.hash32` for `Util.hash64`; coordinates are `F32`.
 - An added last line, `check`, a hash of every neighbour (`h = h * 31 + j`).
-- A leaf holds its point indices as a list (with its size), not a slice of the
-  sorted index array; the tree is a Bend datatype shared by every lane of the
-  search.
+- The tree is a Bend datatype shared by every lane of the search, and a datatype
+  cannot hold a Bend `Array`, so a leaf's `vertices` (in MaPLe a slice of its
+  parent's sorted index array) are copied, when the leaf is made, into one
+  `Array<U32>` of n slots at the leaf's place in tree order (at most 50 copies
+  a leaf; the tree's builds write disjoint ranges through `Array.fork` handles,
+  handed back up the tree); the leaf holds its start and size, and the search's
+  `AS.foldl` and the flattening's `AS.appi` read that slice in order. The
+  first port (until 2026-12-11) held each leaf's indices as a `List<U32>`: on a
+  cluster M4 at one thread 0.56 s and 73 MB on main (0.51 s, 71 MB on
+  `opt/integration`), against the array slices' 0.54 s and 50 MB (0.49 s,
+  48 MB); the list version is in git history only (it measured the same search
+  over a list).
 - `CountingSort`'s parallel path keeps its block count (n div 128) and block
   size; its scan over the (quadrant, block) counts is sequential, and the
   counts are not padded to 16 buckets (padding only avoids false sharing). The
@@ -296,6 +305,10 @@ Deviations:
   half a second.
 
 Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.44 s.
+On one cluster M4 (median of 5, 2026-12-11; bendlang/bend main 7b935ffd,
+`opt/integration` 9bce56e6): Bend 0.54 s at one thread and 0.14 s at ten on main,
+0.49 s and 0.12 s on `opt/integration`, peak memory 50 MB; the C 0.42 s
+(`cc -O3 -ffp-contract=off`), 109 MB.
 
 ## `triangle-count`
 
@@ -1872,7 +1885,8 @@ arguments` and `for example: ...`, which the port prints, with an added
 `check` line (a hash of every neighbour, `h = h * 31 + j`).
 
 Deviations: those of `nearest-nbrs` (the 32-bit hash, `F32` coordinates, a
-leaf's indices as a list, `CountingSort`'s sequential scan), and:
+leaf's indices in one shared array at its place in tree order, `CountingSort`'s
+sequential scan; here the copy is `PureSeq.fromSeq`'s own), and:
 - The timing lines (`generated input in`, `built quadtree in`, `found all
   neighbors in`) are not printed, and the image output (`-output`) is not
   ported.
@@ -1880,7 +1894,11 @@ leaf's indices as a list, `CountingSort`'s sequential scan), and:
   neighbours are `nearest-nbrs`' (the same check).
 
 Reference: C (`reference/c/main.c`, `nearest-nbrs`' with leaves of 16,
-sequential, `cc -O2 -ffp-contract=off`) takes 0.45 s.
+sequential, `cc -O2 -ffp-contract=off`) takes 0.45 s. On one cluster M4 (median
+of 5, 2026-12-11, main 7b935ffd / `opt/integration` 9bce56e6): Bend 0.48 s at one
+thread and 0.19 s at ten on main, 0.42 s and 0.15 s on `opt/integration`, 66 MB;
+the C 0.42 s (`-O3`), 134 MB. With leaves as lists (the first port, in git
+history): 0.51 s and 89 MB on main, 0.45 s on `opt/integration`.
 
 ## `to-gif`
 
@@ -2571,8 +2589,10 @@ Deviations:
   the offsets; the flattened array becomes the new `d`. (At this size the
   rounds never rebuild the quadtree: that needs between 100,000 and n / 10
   points in.)
-- The quadtree's deviations are `nearest-nbrs`' (a leaf's indices as a list,
-  `CountingSort`'s sequential scan); `nearestNeighbor`'s `isSamePoint` (always
+- The quadtree's deviations are `nearest-nbrs`' (a leaf's indices copied into
+  one array at its place in tree order, which the rebuilt tree's search and
+  the state carry beside its points; `CountingSort`'s sequential scan);
+  `nearestNeighbor`'s `isSamePoint` (always
   false) is a comparison with the index 2^32 - 1, which no point has.
 - `replaceNeighbor` of a triangle without the old neighbour (MaPLe raises
   `FailedReplaceNeighbor`) leaves it unchanged; the C check exits there, and
@@ -2587,6 +2607,10 @@ Reference: C (`reference/c/main.c`, sequential, `cc -O2 -ffp-contract=off`)
 takes 2.3 s. `expected.txt` is its output; it was checked against the port at
 small sizes and, with a smaller `initialThreshold` (its second argument), on
 runs that rebuild the quadtree in the rounds and flatten the done list.
+On one cluster M4 (median of 5, 2026-12-11, main 7b935ffd / `opt/integration`
+9bce56e6): Bend 2.95 s at one thread and 0.91 s at ten on main, 2.16 s and 0.65 s
+on `opt/integration`, 91 MB; the C 1.77 s (`-O3`), 83 MB. The quadtree is a small
+part of the run: its leaves as lists (until 2026-12-11) ran 3.02 s and 2.21 s.
 
 ## `graphio`
 
@@ -2712,6 +2736,11 @@ output; it was checked against the port at 5,000 (one frame), 11,000, 15,000,
 `initialThreshold` 100 (212 rounds, with quadtree rebuilds and flattens), at
 one and several threads. The file it writes when given a fourth argument opens as
 a GIF.
+On one cluster M4 (median of 5, 2026-12-11, main 7b935ffd / `opt/integration`
+9bce56e6): Bend 1.74 s at one thread and 0.41 s at ten on main, 1.26 s and 0.27 s
+on `opt/integration`, 181 MB; the C 0.91 s (`-O3`), 94 MB. The quadtree's leaves
+became array slices that day (`nearest-nbrs`), with no change in time or memory
+here (lists: 1.72 s, 1.26 s).
 
 ## Not ported
 

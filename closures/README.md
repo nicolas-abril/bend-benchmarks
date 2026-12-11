@@ -36,6 +36,13 @@ output. The others' was recorded from the closure spelling, and the helper-def
 spelling prints the same, both built with bendlang/bend main (0e2f38f7) and with
 `opt/integration` (bae64757); `pfor` is checked at 1 and 10 threads.
 
+`delaunay-animation`'s quadtree leaves are array slices since 2026-12-11, as in
+`parallel-ml/delaunay-animation` (one change to both, so the pair stays like for
+like). On one cluster M4 then (main 7b935ffd, `opt/integration` 9bce56e6, median of
+5) the closure spelling ran 5.29 s on main (5.00 s with the list leaves; 129.4G
+instructions against 126.2G) and 1.26 s on `opt/integration` (unchanged), and
+the helper-def spelling 1.74 s and 1.26 s. The table below is from before.
+
 ## Results (2026-11-23, one M4, one thread, GPU off)
 
 bendlang/bend `opt/integration` (bae64757) against `opt/closure-elim` on

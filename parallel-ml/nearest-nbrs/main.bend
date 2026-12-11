@@ -196,12 +196,31 @@ def box.fork(+lo: U32, +mid: U32, +hi: U32, +up: Bool, f: Pts & Pts) -> Pt:
 # --------
 
 type Tree is Data:
-  Leaf{ax: F32, ay: F32, w: F32, n: U32, vs: List<&2, U32>}
+  Leaf{ax: F32, ay: F32, w: F32, n: U32, at: U32}
   Node{ax: F32, ay: F32, w: F32, n: U32, a: Tree, b: Tree, c: Tree, d: Tree}
+
+# The points a tree is over, and its leaves' vertices: leaf Leaf{.., n, at}'s
+# vertices are vs[at, at + n) (MaPLe's `vertices : int seq`, a slice)
+type Qt is Type:
+  Qt{p: Pts, vs: Array<U32>}
+
+def qt.split(fp: Pts & Pts, fv: Array<U32> & Array<U32>) -> Qt & Qt:
+  (p0, p1) = fp
+  (v0, v1) = fv
+  (Qt{p0, v0}, Qt{p1, v1})
+
+def qt.fork(q: Qt) -> Qt & Qt:
+  Qt{p, vs} = q
+  qt.split(pts.fork(p), Array.fork(U32, vs))
+
+def qt.join(a: Qt, b: Qt) -> Qt:
+  Qt{p0, v0} = a
+  Qt{p1, v1} = b
+  Qt{pts.join(p0, p1), Array.join(U32, v0, v1)}
 
 def count(t: Tree) -> U32:
   match t:
-    case Leaf{ax, ay, w, +n, vs}:
+    case Leaf{ax, ay, w, +n, at}:
       n
     case Node{ax, ay, w, +n, a, b, c, d}:
       n
@@ -441,146 +460,183 @@ def sort(+lo: U32, +n: U32, +cx: F32, +cy: F32, p: Pts, idx: Array<U32>) -> Sort
 # makeTreeBounded
 # ---------------
 
+# idx[lo, lo + n) copied to vs[g, g + n), in order: the leaf's vertices
 @unsafe
-def leaf.put(+k: Nat, +t: U32, acc: List<&2, U32>, r: Array<U32> & U32) -> List<&2, U32>:
+def leaf.put(+k: Nat, +t: U32, +g: U32, p: Pts, vs: Array<U32>, r: Array<U32> & U32) -> Qt:
   (idx, +i) = r
-  leaf.go(k, (t - 1 : U32), Con{i, acc}, idx)
+  leaf.go(k, (t + 1 : U32), (g + 1 : U32), p, vs[g] <- i, idx)
 
-# idx[t - k, t] as a list, read from the end
 @unsafe
-def leaf.go(+k: Nat, +t: U32, acc: List<&2, U32>, idx: Array<U32>) -> List<&2, U32>:
+def leaf.go(+k: Nat, +t: U32, +g: U32, p: Pts, vs: Array<U32>, idx: Array<U32>) -> Qt:
   match k:
     case 0n:
-      acc
-    case 1n+q:
-      leaf.put(q, t, acc, idx[t])
+      Qt{p, vs}
+    case 1n+m:
+      leaf.put(m, t, g, p, vs, idx[t])
 
-def leaf(+lo: U32, +n: U32, idx: Array<U32>) -> List<&2, U32>:
-  leaf.go(U32.to_nat(n), (lo + n - 1 : U32), Nil{}, idx)
+def leaf(+g: U32, +lo: U32, +n: U32, q: Qt, idx: Array<U32>) -> Qt:
+  Qt{p, vs} = q
+  leaf.go(U32.to_nat(n), lo, g, p, vs, idx)
 
+# the four children, and the handles their builds give back, joined
 type Kids is Type:
-  Kids{a: Tree, b: Tree, c: Tree, d: Tree}
+  Kids{a: Tree, b: Tree, c: Tree, d: Tree, q: Qt}
 
-def node(+ax: F32, +ay: F32, +w: F32, +n: U32, k: Kids) -> Tree:
-  Kids{a, b, c, d} = k
-  Node{ax, ay, w, n, a, b, c, d}
+def kids(ra: Tree & Qt, rb: Tree & Qt, rc: Tree & Qt, rd: Tree & Qt) -> Kids:
+  (a, qa) = ra
+  (b, qb) = rb
+  (c, qc) = rc
+  (d, qd) = rd
+  Kids{a, b, c, d, qt.join(qt.join(qa, qb), qt.join(qc, qd))}
+
+def node(+ax: F32, +ay: F32, +w: F32, +n: U32, k: Kids) -> Tree & Qt:
+  Kids{a, b, c, d, q} = k
+  (Node{ax, ay, w, n, a, b, c, d}, q)
 
 type Fork4 is Type:
-  Fork4{a: Pts & Array<U32>, b: Pts & Array<U32>, c: Pts & Array<U32>, d: Pts & Array<U32>}
+  Fork4{a: Qt & Array<U32>, b: Qt & Array<U32>, c: Qt & Array<U32>, d: Qt & Array<U32>}
 
-def fork4.go(fp: Pts & Pts, fq: Pts & Pts, fi: Array<U32> & Array<U32>, fj: Array<U32> & Array<U32>) -> Fork4:
+def fork4.go(fp: Qt & Qt, fq: Qt & Qt, fi: Array<U32> & Array<U32>, fj: Array<U32> & Array<U32>) -> Fork4:
   (p0, p1) = fp
   (q0, q1) = fq
   (i0, i1) = fi
   (j0, j1) = fj
   Fork4{(p0, i0), (p1, i1), (q0, j0), (q1, j1)}
 
-def fork4.two(f: Pts & Pts, g: Array<U32> & Array<U32>) -> Fork4:
+def fork4.two(f: Qt & Qt, g: Array<U32> & Array<U32>) -> Fork4:
   (p, q) = f
   (i, j) = g
-  fork4.go(pts.fork(p), pts.fork(q), Array.fork(U32, i), Array.fork(U32, j))
+  fork4.go(qt.fork(p), qt.fork(q), Array.fork(U32, i), Array.fork(U32, j))
 
-# four handles to the points and to the sorted indices
-def fork4(p: Pts, out: Array<U32>) -> Fork4:
-  fork4.two(pts.fork(p), Array.fork(U32, out))
+# four handles to the points and leaf vertices, and to the sorted indices
+def fork4(q: Qt, out: Array<U32>) -> Fork4:
+  fork4.two(qt.fork(q), Array.fork(U32, out))
 
 @unsafe
-def quad.par(+ax: F32, +ay: F32, +qw: F32, +o1: U32, +o2: U32, +o3: U32, +n: U32, f: Fork4) -> Kids:
+def quad.par(+g: U32, +ax: F32, +ay: F32, +qw: F32, +o1: U32, +o2: U32, +o3: U32, +n: U32, f: Fork4) -> Kids:
   Fork4{fa, fb, fc, fd} = f
   (pa, ia) = fa
   (pb, ib) = fb
   (pc, ic) = fc
   (pd, id) = fd
-  a b c d = build(0, o1, (ax + qw : F32), (ay + qw : F32), qw, pa, ia) build(o1, (o2 - o1 : U32), ax, (ay + qw : F32), qw, pb, ib)
-    build(o2, (o3 - o2 : U32), ax, ay, qw, pc, ic) build(o3, (n - o3 : U32), (ax + qw : F32), ay, qw, pd, id)
-  Kids{a, b, c, d}
+  a b c d = build(g, 0, o1, (ax + qw : F32), (ay + qw : F32), qw, pa, ia) build((g + o1 : U32), o1, (o2 - o1 : U32), ax, (ay + qw : F32), qw, pb, ib)
+    build((g + o2 : U32), o2, (o3 - o2 : U32), ax, ay, qw, pc, ic) build((g + o3 : U32), o3, (n - o3 : U32), (ax + qw : F32), ay, qw, pd, id)
+  kids(a, b, c, d)
 
 @unsafe
-def quad.seq(+ax: F32, +ay: F32, +qw: F32, +o1: U32, +o2: U32, +o3: U32, +n: U32, f: Fork4) -> Kids:
+def quad.seq(+g: U32, +ax: F32, +ay: F32, +qw: F32, +o1: U32, +o2: U32, +o3: U32, +n: U32, f: Fork4) -> Kids:
   Fork4{fa, fb, fc, fd} = f
   (pa, ia) = fa
   (pb, ib) = fb
   (pc, ic) = fc
   (pd, id) = fd
-  Kids{build(0, o1, (ax + qw : F32), (ay + qw : F32), qw, pa, ia), build(o1, (o2 - o1 : U32), ax, (ay + qw : F32), qw, pb, ib),
-    build(o2, (o3 - o2 : U32), ax, ay, qw, pc, ic), build(o3, (n - o3 : U32), (ax + qw : F32), ay, qw, pd, id)}
+  kids(build(g, 0, o1, (ax + qw : F32), (ay + qw : F32), qw, pa, ia), build((g + o1 : U32), o1, (o2 - o1 : U32), ax, (ay + qw : F32), qw, pb, ib),
+    build((g + o2 : U32), o2, (o3 - o2 : U32), ax, ay, qw, pc, ic), build((g + o3 : U32), o3, (n - o3 : U32), (ax + qw : F32), ay, qw, pd, id))
 
 @unsafe
-def quads.at(small: Bool, +ax: F32, +ay: F32, +qw: F32, +o1: U32, +o2: U32, +o3: U32, +n: U32, f: Fork4) -> Kids:
+def quads.at(small: Bool, +g: U32, +ax: F32, +ay: F32, +qw: F32, +o1: U32, +o2: U32, +o3: U32, +n: U32, f: Fork4) -> Kids:
   match small:
     case True{}:
-      quad.seq(ax, ay, qw, o1, o2, o3, n, f)
+      quad.seq(g, ax, ay, qw, o1, o2, o3, n, f)
     case False{}:
-      quad.par(ax, ay, qw, o1, o2, o3, n, f)
+      quad.par(g, ax, ay, qw, o1, o2, o3, n, f)
 
 @unsafe
-def quads(+ax: F32, +ay: F32, +w: F32, +qw: F32, +n: U32, s: Sorted) -> Tree:
+def quads(+g: U32, +ax: F32, +ay: F32, +w: F32, +qw: F32, +n: U32, vs: Array<U32>, s: Sorted) -> Tree & Qt:
   Sorted{p, out, q} = s
   match q:
     case Q4{+o1, +o2, +o3}:
-      node(ax, ay, w, n, quads.at((n <= 100 : U32), ax, ay, qw, o1, o2, o3, n, fork4(p, out)))
+      node(ax, ay, w, n, quads.at((n <= 100 : U32), g, ax, ay, qw, o1, o2, o3, n, fork4(Qt{p, vs}, out)))
 
 @unsafe
-def build.at(small: Bool, +lo: U32, +n: U32, +ax: F32, +ay: F32, +w: F32, p: Pts, idx: Array<U32>) -> Tree:
+def build.at(small: Bool, +g: U32, +lo: U32, +n: U32, +ax: F32, +ay: F32, +w: F32, q: Qt, idx: Array<U32>) -> Tree & Qt:
   match small:
     case True{}:
-      Leaf{ax, ay, w, n, leaf(lo, n, idx)}
+      (Leaf{ax, ay, w, n, g}, leaf(g, lo, n, q, idx))
     case False{}:
+      Qt{p, vs} = q
       +qw = (w / 2.0 : F32)
-      quads(ax, ay, w, qw, n, sort(lo, n, (ax + qw : F32), (ay + qw : F32), p, idx))
+      quads(g, ax, ay, w, qw, n, vs, sort(lo, n, (ax + qw : F32), (ay + qw : F32), p, idx))
 
-# makeTreeBounded leafSize verts idx[lo, lo + n) (ax, ay) w
+# makeTreeBounded 50 verts idx[lo, lo + n) (ax, ay) w, its vertices
+# (in tree order) written to vs from g; the handles come back with the tree
 @unsafe
-def build(+lo: U32, +n: U32, +ax: F32, +ay: F32, +w: F32, p: Pts, idx: Array<U32>) -> Tree:
-  build.at((n <= 50 : U32), lo, n, ax, ay, w, p, idx)
+def build(+g: U32, +lo: U32, +n: U32, +ax: F32, +ay: F32, +w: F32, q: Qt, idx: Array<U32>) -> Tree & Qt:
+  build.at((n <= 50 : U32), g, lo, n, ax, ay, w, q, idx)
 
 # flatten 10000: the tree's points in order, into out from o
 # ---------------------------------------------------------
 
-def flat.list(vs: List<&2, U32>, +o: U32, out: Array<U32>) -> Array<U32>:
-  match vs:
-    case Nil{}:
-      out
-    case Con{+v, rest}:
-      flat.list(rest, (o + 1 : U32), out[o] <- v)
+# the leaves' vertices and the flattened array, out
+type Fl is Type:
+  Fl{vs: Array<U32>, out: Array<U32>}
+
+def fl.split(fv: Array<U32> & Array<U32>, fo: Array<U32> & Array<U32>) -> Fl & Fl:
+  (v0, v1) = fv
+  (o0, o1) = fo
+  (Fl{v0, o0}, Fl{v1, o1})
+
+def fl.fork(f: Fl) -> Fl & Fl:
+  Fl{vs, out} = f
+  fl.split(Array.fork(U32, vs), Array.fork(U32, out))
+
+def fl.join(a: Fl, b: Fl) -> Fl:
+  Fl{v0, o0} = a
+  Fl{v1, o1} = b
+  Fl{Array.join(U32, v0, v1), Array.join(U32, o0, o1)}
+
+# a leaf's AS.appi: vs[t, t + k) to out[o, o + k)
+@unsafe
+def flat.put(+k: Nat, +t: U32, +o: U32, out: Array<U32>, r: Array<U32> & U32) -> Fl:
+  (vs, +v) = r
+  flat.copy(k, (t + 1 : U32), (o + 1 : U32), Fl{vs, out[o] <- v})
 
 @unsafe
-def flat.seq(+o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, out: Array<U32>) -> Array<U32>:
+def flat.copy(+k: Nat, +t: U32, +o: U32, f: Fl) -> Fl:
+  match k:
+    case 0n:
+      f
+    case 1n+m:
+      Fl{vs, out} = f
+      flat.put(m, t, o, out, vs[t])
+
+@unsafe
+def flat.seq(+o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, f: Fl) -> Fl:
   +o1 = (o + count(a) : U32)
   +o2 = (o1 + count(b) : U32)
   +o3 = (o2 + count(c) : U32)
-  flat(o3, d, flat(o2, c, flat(o1, b, flat(o, a, out))))
+  flat(o3, d, flat(o2, c, flat(o1, b, flat(o, a, f))))
 
 @unsafe
-def flat.par(+o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, f: Array<U32> & Array<U32>) -> Array<U32>:
+def flat.par(+o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, f: Fl & Fl) -> Fl:
   (x, y) = f
-  flat.par2(o, a, b, c, d, Array.fork(U32, x), Array.fork(U32, y))
+  flat.par2(o, a, b, c, d, fl.fork(x), fl.fork(y))
 
 @unsafe
-def flat.par2(+o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, f: Array<U32> & Array<U32>, g: Array<U32> & Array<U32>) -> Array<U32>:
+def flat.par2(+o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, f: Fl & Fl, g: Fl & Fl) -> Fl:
   (x0, x1) = f
   (y0, y1) = g
   +o1 = (o + count(a) : U32)
   +o2 = (o1 + count(b) : U32)
   +o3 = (o2 + count(c) : U32)
   r0 r1 r2 r3 = flat(o, a, x0) flat(o1, b, x1) flat(o2, c, y0) flat(o3, d, y1)
-  Array.join(U32, Array.join(U32, r0, r1), Array.join(U32, r2, r3))
+  fl.join(fl.join(r0, r1), fl.join(r2, r3))
 
 @unsafe
-def flat.at(big: Bool, +o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, out: Array<U32>) -> Array<U32>:
+def flat.at(big: Bool, +o: U32, +a: Tree, +b: Tree, +c: Tree, d: Tree, f: Fl) -> Fl:
   match big:
     case True{}:
-      flat.par(o, a, b, c, d, Array.fork(U32, out))
+      flat.par(o, a, b, c, d, fl.fork(f))
     case False{}:
-      flat.seq(o, a, b, c, d, out)
+      flat.seq(o, a, b, c, d, f)
 
 @unsafe
-def flat(+o: U32, t: Tree, out: Array<U32>) -> Array<U32>:
+def flat(+o: U32, t: Tree, f: Fl) -> Fl:
   match t:
-    case Leaf{ax, ay, w, n, vs}:
-      flat.list(vs, o, out)
+    case Leaf{ax, ay, w, +n, +at}:
+      flat.copy(U32.to_nat(n), at, o, f)
     case Node{ax, ay, w, +n, +a, +b, +c, d}:
-      flat.at((n > 10000 : U32), o, a, b, c, d, out)
+      flat.at((n > 10000 : U32), o, a, b, c, d, f)
 
 # The search
 # ----------
@@ -622,27 +678,33 @@ def refine.go(same: Bool, +pi: U32, +x: F32, +y: F32, +qi: U32, b: Best, p: Pts)
       refine.pt(pi, x, y, qi, b, at(qi, p))
 
 @unsafe
-def refine.next(+pi: U32, +x: F32, +y: F32, vs: List<&2, U32>, r: Pts & Best) -> Pts & Best:
+def refine.next(+pi: U32, +x: F32, +y: F32, +k: Nat, +t: U32, vs: Array<U32>, r: Pts & Best) -> Qt & Best:
   (p, b) = r
-  refine(pi, x, y, vs, b, p)
-
-# AS.foldl refineNearest best vertices
-@unsafe
-def refine(+pi: U32, +x: F32, +y: F32, vs: List<&2, U32>, b: Best, p: Pts) -> Pts & Best:
-  match vs:
-    case Nil{}:
-      (p, b)
-    case Con{+qi, rest}:
-      refine.next(pi, x, y, rest, refine.go(U32.is_eq(qi, pi), pi, x, y, qi, b, p))
+  refine(pi, x, y, k, t, b, Qt{p, vs})
 
 @unsafe
-def search.next(+pi: U32, +x: F32, +y: F32, t: Tree, r: Pts & Best) -> Pts & Best:
+def refine.v(+pi: U32, +x: F32, +y: F32, +k: Nat, +t: U32, b: Best, p: Pts, r: Array<U32> & U32) -> Qt & Best:
+  (vs, +qi) = r
+  refine.next(pi, x, y, k, (t + 1 : U32), vs, refine.go(U32.is_eq(qi, pi), pi, x, y, qi, b, p))
+
+# AS.foldl refineNearest best vertices, the k vertices from vs[t]
+@unsafe
+def refine(+pi: U32, +x: F32, +y: F32, +k: Nat, +t: U32, b: Best, q: Qt) -> Qt & Best:
+  match k:
+    case 0n:
+      (q, b)
+    case 1n+m:
+      Qt{p, vs} = q
+      refine.v(pi, x, y, m, t, b, p, vs[t])
+
+@unsafe
+def search.next(+pi: U32, +x: F32, +y: F32, t: Tree, r: Qt & Best) -> Qt & Best:
   (p, b) = r
   search(pi, x, y, b, t, p)
 
 # children in the order of the heuristic, from the quadrant of the point
 @unsafe
-def search.kids(lo: Bool, left: Bool, +pi: U32, +x: F32, +y: F32, b: Best, a: Tree, kb: Tree, c: Tree, d: Tree, p: Pts) -> Pts & Best:
+def search.kids(lo: Bool, left: Bool, +pi: U32, +x: F32, +y: F32, b: Best, a: Tree, kb: Tree, c: Tree, d: Tree, p: Qt) -> Qt & Best:
   match lo left:
     case False{} False{}:
       search.next(pi, x, y, d, search.next(pi, x, y, c, search.next(pi, x, y, kb, search(pi, x, y, b, a, p))))
@@ -653,15 +715,15 @@ def search.kids(lo: Bool, left: Bool, +pi: U32, +x: F32, +y: F32, b: Best, a: Tr
     case True{} False{}:
       search.next(pi, x, y, kb, search.next(pi, x, y, c, search.next(pi, x, y, a, search(pi, x, y, b, d, p))))
 
-def search.in(+pi: U32, +x: F32, +y: F32, b: Best, t: Tree, p: Pts) -> Pts & Best:
+def search.in(+pi: U32, +x: F32, +y: F32, b: Best, t: Tree, p: Qt) -> Qt & Best:
   match t:
-    case Leaf{ax, ay, w, n, vs}:
-      refine(pi, x, y, vs, b, p)
+    case Leaf{ax, ay, w, +n, +at}:
+      refine(pi, x, y, U32.to_nat(n), at, b, p)
     case Node{+ax, +ay, +w, n, a, kb, c, d}:
       +qw = (w / 2.0 : F32)
       search.kids((y < (ay + qw : F32) : F32), (x < (ax + qw : F32) : F32), pi, x, y, b, a, kb, c, d, p)
 
-def search.go(far: Bool, +pi: U32, +x: F32, +y: F32, b: Best, t: Tree, p: Pts) -> Pts & Best:
+def search.go(far: Bool, +pi: U32, +x: F32, +y: F32, b: Best, t: Tree, p: Qt) -> Qt & Best:
   match far:
     case True{}:
       (p, b)
@@ -670,28 +732,28 @@ def search.go(far: Bool, +pi: U32, +x: F32, +y: F32, b: Best, t: Tree, p: Pts) -
 
 def box.ax(t: Tree) -> F32:
   match t:
-    case Leaf{ax, ay, w, n, vs}:
+    case Leaf{ax, ay, w, n, at}:
       ax
     case Node{ax, ay, w, n, a, b, c, d}:
       ax
 
 def box.ay(t: Tree) -> F32:
   match t:
-    case Leaf{ax, ay, w, n, vs}:
+    case Leaf{ax, ay, w, n, at}:
       ay
     case Node{ax, ay, w, n, a, b, c, d}:
       ay
 
 def box.w(t: Tree) -> F32:
   match t:
-    case Leaf{ax, ay, w, n, vs}:
+    case Leaf{ax, ay, w, n, at}:
       w
     case Node{ax, ay, w, n, a, b, c, d}:
       w
 
 # nearestNeighbor_'s search best t
 @unsafe
-def search(+pi: U32, +x: F32, +y: F32, b: Best, +t: Tree, p: Pts) -> Pts & Best:
+def search(+pi: U32, +x: F32, +y: F32, b: Best, +t: Tree, p: Qt) -> Qt & Best:
   match b:
     case Best{+bi, +bd}:
       search.go((to_box(x, y, box.ax(t), box.ay(t), box.w(t)) > bd : F32), pi, x, y, Best{bi, bd}, t, p)
@@ -700,37 +762,38 @@ def search(+pi: U32, +x: F32, +y: F32, b: Best, +t: Tree, p: Pts) -> Pts & Best:
 # -----------------------------------------------------------
 
 type Nn is Type:
-  Nn{p: Pts, idxs: Array<U32>, nn: Array<U32>}
+  Nn{q: Qt, idxs: Array<U32>, nn: Array<U32>}
 
 def nn.join(a: Nn, b: Nn) -> Nn:
   Nn{p0, i0, n0} = a
   Nn{p1, i1, n1} = b
-  Nn{pts.join(p0, p1), Array.join(U32, i0, i1), Array.join(U32, n0, n1)}
+  Nn{qt.join(p0, p1), Array.join(U32, i0, i1), Array.join(U32, n0, n1)}
 
-def nn.split(fp: Pts & Pts, fi: Array<U32> & Array<U32>, fn: Array<U32> & Array<U32>) -> Nn & Nn:
+def nn.split(fp: Qt & Qt, fi: Array<U32> & Array<U32>, fn: Array<U32> & Array<U32>) -> Nn & Nn:
   (p0, p1) = fp
   (i0, i1) = fi
   (n0, n1) = fn
   (Nn{p0, i0, n0}, Nn{p1, i1, n1})
 
 def nn.handles(s: Nn) -> Nn & Nn:
-  Nn{p, idxs, nn} = s
-  nn.split(pts.fork(p), Array.fork(U32, idxs), Array.fork(U32, nn))
+  Nn{q, idxs, nn} = s
+  nn.split(qt.fork(q), Array.fork(U32, idxs), Array.fork(U32, nn))
 
 @unsafe
-def nn.put(+k: Nat, +t: U32, +j: U32, +tree: Tree, idxs: Array<U32>, nn: Array<U32>, r: Pts & Best) -> Nn:
-  (p, b) = r
+def nn.put(+k: Nat, +t: U32, +j: U32, +tree: Tree, idxs: Array<U32>, nn: Array<U32>, r: Qt & Best) -> Nn:
+  (q, b) = r
   match b:
     case Best{+bi, bd}:
-      nn.leaf(k, (t + 1 : U32), tree, Nn{p, idxs, nn[j] <- bi})
+      nn.leaf(k, (t + 1 : U32), tree, Nn{q, idxs, nn[j] <- bi})
 
-def nn.pt(+k: Nat, +t: U32, +j: U32, +tree: Tree, idxs: Array<U32>, nn: Array<U32>, r: At) -> Nn:
+def nn.pt(+k: Nat, +t: U32, +j: U32, +tree: Tree, idxs: Array<U32>, nn: Array<U32>, vs: Array<U32>, r: At) -> Nn:
   At{p, +x, +y} = r
-  nn.put(k, t, j, tree, idxs, nn, search(j, x, y, Best{4294967295, (1.0 / 0.0 : F32)}, tree, p))
+  nn.put(k, t, j, tree, idxs, nn, search(j, x, y, Best{4294967295, (1.0 / 0.0 : F32)}, tree, Qt{p, vs}))
 
-def nn.idx(+k: Nat, +t: U32, +tree: Tree, p: Pts, nn: Array<U32>, r: Array<U32> & U32) -> Nn:
+def nn.idx(+k: Nat, +t: U32, +tree: Tree, q: Qt, nn: Array<U32>, r: Array<U32> & U32) -> Nn:
+  Qt{p, vs} = q
   (idxs, +j) = r
-  nn.pt(k, t, j, tree, idxs, nn, at(j, p))
+  nn.pt(k, t, j, tree, idxs, nn, vs, at(j, p))
 
 @unsafe
 def nn.leaf(+k: Nat, +t: U32, +tree: Tree, s: Nn) -> Nn:
@@ -738,8 +801,8 @@ def nn.leaf(+k: Nat, +t: U32, +tree: Tree, s: Nn) -> Nn:
     case 0n:
       s
     case 1n+q:
-      Nn{p, idxs, nn} = s
-      nn.idx(q, t, tree, p, nn, idxs[t])
+      Nn{h, idxs, nn} = s
+      nn.idx(q, t, tree, h, nn, idxs[t])
 
 @unsafe
 def nn(+lo: U32, +hi: U32, +tree: Tree, s: Nn) -> Nn:
@@ -797,19 +860,25 @@ def report(+n: U32, r: Array<U32> & String) -> String:
   "result " ++ s ++ "\ncheck " ++ U32.show(check.go(U32.to_nat((n - 1 : U32)), 0, 0, a[0]))
 
 def done(+n: U32, s: Nn) -> String:
-  Nn{p, idxs, nn} = s
+  Nn{q, idxs, nn} = s
   report(n, summary(n, nn))
 
 @unsafe
-def all.nn(+n: U32, +tree: Tree, p: Pts) -> String:
-  done(n, nn(0, n, tree, Nn{p, flat(0, tree, Array.new(U32, depth(n), 0)), Array.new(U32, depth(n), 0)}))
+def all.fl(+n: U32, +tree: Tree, p: Pts, f: Fl) -> String:
+  Fl{vs, idxs} = f
+  done(n, nn(0, n, tree, Nn{Qt{p, vs}, idxs, Array.new(U32, depth(n), 0)}))
 
 @unsafe
-def make.tree(+n: U32, lo: Pt, hi: Pt, idx: Array<U32>, f: Pts & Pts) -> String:
+def all.nn(+n: U32, r: Tree & Qt) -> String:
+  (+tree, q) = r
+  Qt{p, vs} = q
+  all.fl(n, tree, p, flat(0, tree, Fl{vs, Array.new(U32, depth(n), 0)}))
+
+@unsafe
+def make.tree(+n: U32, lo: Pt, hi: Pt, idx: Array<U32>, p: Pts) -> String:
   match lo hi:
     case Pt{+xl, +yb} Pt{+xr, +yt}:
-      (p0, p1) = f
-      all.nn(n, build(0, n, xl, yb, fmax((xr - xl : F32), (yt - yb : F32)), p0, idx), p1)
+      all.nn(n, build(0, 0, n, xl, yb, fmax((xr - xl : F32), (yt - yb : F32)), Qt{p, Array.new(U32, depth(n), 0)}, idx))
 
 def iota.leaf(+k: Nat, +i: U32, a: Array<U32>) -> Array<U32>:
   match k:
@@ -840,7 +909,7 @@ def iota.fork(+lo: U32, +h: U32, +k: U32, f: Array<U32> & Array<U32>) -> Array<U
 @unsafe
 def boxes(+n: U32, p0: Pts, g: Pts & Pts) -> String:
   (q0, q1) = g
-  make.tree(n, box(0, n, False{}, p0), box(0, n, True{}, q0), iota(0, n, Array.new(U32, depth(n), 0)), pts.fork(q1))
+  make.tree(n, box(0, n, False{}, p0), box(0, n, True{}, q0), iota(0, n, Array.new(U32, depth(n), 0)), q1)
 
 @unsafe
 def boxes.go(+n: U32, f: Pts & Pts) -> String:
