@@ -1,4 +1,4 @@
-# Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/words.bend
+# Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/words.bend
 # Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 # Copied unchanged apart from this header.
 # gralha-byte-words: bytes packed four to a U32 word, little-endian, in an

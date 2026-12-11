@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/words_append.c
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/words_append.c
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // Append n bytes of a packed Array, from byte start, to the named output;

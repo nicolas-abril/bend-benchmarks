@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/words_size64.js
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/words_size64.js
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // A file's byte count as two 32-bit words (hi, lo), worth hi * 2^32 + lo,

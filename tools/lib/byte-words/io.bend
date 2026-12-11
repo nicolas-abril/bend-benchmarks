@@ -1,4 +1,4 @@
-# Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/io.bend
+# Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/io.bend
 # Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 # Copied unchanged apart from this header.
 # gralha-byte-words' file effects: packed words to and from files. The

@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/words_copy_range.c
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/words_copy_range.c
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // Copy packed bytes between two Arrays. The gzip pipeline uses this once per

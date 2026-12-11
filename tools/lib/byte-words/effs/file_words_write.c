@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/file_words_write.c
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/file_words_write.c
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // Write n bytes of a packed Array to an open File without building an

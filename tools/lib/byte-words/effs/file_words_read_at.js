@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/file_words_read_at.js
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/file_words_read_at.js
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // Read up to max bytes at offset into a packed Array without moving the file.

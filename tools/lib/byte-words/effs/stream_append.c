@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/stream_append.c
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/stream_append.c
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // Append packed header bytes, a file's bytes, and zero padding to an output.

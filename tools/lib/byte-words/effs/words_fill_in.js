@@ -1,4 +1,4 @@
-// Origin: nicolas-abril/bend2-libs @ ac0ea0f, byte-words/effs/words_fill_in.js
+// Origin: nicolas-abril/bend2-libs @ 6d75223, byte-words/effs/words_fill_in.js
 // Licence: MIT (LICENSES/bend2-libs-MIT; tools/lib/byte-words/LICENSE)
 // Copied unchanged apart from this header.
 // Read up to n bytes of the standard input (fd 0), in order, into a
