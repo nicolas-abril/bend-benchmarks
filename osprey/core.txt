@@ -1,6 +1,8 @@
 # One program per kind of work. Left out of core: coprime (gcd, as gcdsum),
 # digitsum (a digit loop, as collatz), factorial (the doubling multiply, as
-# powmod), and the forked ports other than the four below.
+# powmod), the forked ports other than the four below, and
+# listops/bend/listops-array.bend (listops on an array, as the C, Rust and OCaml
+# references; listops.bend is the list of Osprey's own reference).
 ackermann/bend/ackermann.bend
 binarytrees/bend/binarytrees.bend
 coins/bend/coins.bend
