@@ -33,8 +33,9 @@ it once into its inputs directory (`--inputs`, default
     ./hashmap +RTS --threads 1 -RTS /tmp/calx-in/numbers 2000000
 
 The ports read a file with bend2-libs' byte-words (`tools/lib/byte-words/`, a copy of
-nicolas-abril/bend2-libs @ ac0ea0f with its licence): `io.bend`'s `read` is a foreign C
+nicolas-abril/bend2-libs @ 6d75223 with its licence): `io.bend`'s `read` is a foreign C
 effect (with a JS twin) that reads the whole file into an `Array<U32>` in one step,
+straight into the array (sized from the file's size, no copy of the file beside it),
 four bytes a word, little-endian, with three spare zero words after them; `words.bend`'s
 `byte_at` reads a byte. Nothing beyond bendlang/bend main is needed. Reading takes 4 to
 21 ms of each program (the table's "read" column, measured alone). `text` and
@@ -109,9 +110,13 @@ the C 0.127 s (locally 0.293, 0.293 and 0.139).
 (0.15 s, of which making the file about 0.06 s), with fewer instructions (2.52G
 against 2.93G) but more cycles (0.79G against 0.63G); not looked into (a code
 placement effect is likely; the unpacked variant above runs the same). Peak memory
-on main: `sort` 328 MB (C 105 MB), `hashmap` 279 MB (285 MB), `logs` 265 MB (128 MB),
-`wordcount` 130 MB (50 MB), `csv` 108 MB (39 MB), `text` 386 MB (78 MB), `objects`
-124 MB (37 MB); the ports that made their input took up to 525 MB, the list ports up
+on main: `sort` 233 MB (C 105 MB), `hashmap` 224 MB (285 MB), `logs` 149 MB (128 MB),
+`wordcount` 83 MB (50 MB), `csv` 69 MB (39 MB), `text` 386 MB (78 MB), `objects`
+124 MB (37 MB). The five that read files took 328, 279, 265, 130 and 108 MB with
+byte-words at ac0ea0f, whose `read` held a buffer of the whole file beside the array
+while it copied; since 6d75223 it reads straight into the array (a cluster mini, main
+7b935ffd, the same on integration 9bce56e6; 0.02 to 0.06 G fewer instructions, cycles
+within 1%, the same output). The ports that made their input took up to 525 MB, the list ports up
 to 1.1 GB at their smaller sizes. The list ports are not kept beside the array ones: a program's directory has
 one `expected.txt`, so a kept `list.bend` would have to run at the new sizes (5 to 15
 times the array port's time and up to a few GB), and what they measured (Base's
@@ -209,9 +214,9 @@ its text, takes 0.21): 0.70 G in all, 1.3 times the C. On `opt/integration` (08b
 the methods' and paths' searches compile to work-loop cases (#60's Bool split builds a
 closure where `ct.add` passes `search(pk, ...)` as an argument): 0.78 G; with
 nicolas-abril/bend's `opt/split-tail` (#73) merged, 0.59 G, 1.11 times the C. Peak
-memory, 265 MB against the C's 128: byte-words' `read` holds its own buffer of the file
-(128 MB) beside the array while it copies; reading straight into the array, hand-put
-in the emitted C, peaks at 149 MB (and saves 0.01 G cycles).
+memory, 265 MB against the C's 128 while byte-words' `read` held its own buffer of the
+file (128 MB) beside the array as it copied; since byte-words 6d75223 reads straight
+into the array, 149 MB (and 0.01 G fewer cycles).
 
 ## text
 
