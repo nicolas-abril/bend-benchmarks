@@ -6,8 +6,9 @@
 # Bounce: 100 balls with random positions and velocities (AWFY's own Random)
 # move 50 steps in a 500 x 500 box; a ball that crosses a wall is put back on it
 # with its velocity turned around. benchmark() answers the number of bounces,
-# which AWFY verifies as 1331. The balls are a List of Ball records rebuilt by
-# each step (the reference updates an Array of objects in place); positions and
+# which AWFY verifies as 1331. The balls are an Array<Ball> of 128 cells, the
+# first 100 used (the reference's `new Array(100)` of Ball objects); each step
+# reads each ball, bounces it and writes it back in its cell. Positions and
 # velocities are U32 in two's complement. The harness loop runs benchmark()
 # 36,000 x length(IO.args) times and prints the last result if all verified.
 
@@ -48,40 +49,45 @@ def Ball.bounce(b: Ball) -> Ball & Bool:
     case Ball{+x, +y, +xv, +yv}:
       Ball.bounce.fin(axis(x, xv), axis(y, yv))
 
-def make(n: Nat, +s: U32) -> List<Ball>:
+# for (i = 0; i < ballCount; i += 1) balls[i] = new Ball(random), n balls left
+def make(n: Nat, +i: U32, +s: U32, balls: Array<Ball>) -> Array<Ball>:
   match n:
     case 0n:
-      []
+      balls
     case 1n+p:
       +s1 = Random.next(s)
       +s2 = Random.next(s1)
       +s3 = Random.next(s2)
       +s4 = Random.next(s3)
-      Ball{U32.mod(s1, 500), U32.mod(s2, 500), U32.sub(U32.mod(s3, 300), 150), U32.sub(U32.mod(s4, 300), 150)} <> make(p, s4)
+      make(p, U32.inc(i), s4, Array.set(Ball, balls, i, Ball{U32.mod(s1, 500), U32.mod(s2, 500), U32.sub(U32.mod(s3, 300), 150), U32.sub(U32.mod(s4, 300), 150)}))
 
-def step.con(r: Ball & Bool, rest: List<Ball> & U32) -> List<Ball> & U32:
+def step.put(+i: U32, balls: Array<Ball>, n: U32, r: Ball & Bool) -> Array<Ball> & U32:
   (b, bounced) = r
-  (t, n) = rest
-  (b <> t, U32.add(n, Bool.to_u32(bounced)))
+  (Array.set(Ball, balls, i, b), U32.add(n, Bool.to_u32(bounced)))
 
-def step(bs: List<Ball>, n: U32) -> List<Ball> & U32:
-  match bs:
-    case []:
-      ([], n)
-    case b <> t:
-      step.con(Ball.bounce(b), step(t, n))
+def step.at(+i: U32, n: U32, r: Array<Ball> & Ball) -> Array<Ball> & U32:
+  (balls, b) = r
+  step.put(i, balls, n, Ball.bounce(b))
 
-def rounds(n: Nat, r: List<Ball> & U32) -> U32:
+# for (const ball of balls) if (ball.bounce()) bounces += 1, k balls left
+def step(k: Nat, +i: U32, st: Array<Ball> & U32) -> Array<Ball> & U32:
+  match k:
+    case 0n:
+      st
+    case 1n+p:
+      (balls, n) = st
+      step(p, U32.inc(i), step.at(i, n, Array.get(Ball, balls, i)))
+
+def rounds(n: Nat, +count: Nat, st: Array<Ball> & U32) -> U32:
   match n:
     case 0n:
-      (bs, acc) = r
+      (balls, acc) = st
       acc
     case 1n+p:
-      (bs, acc) = r
-      rounds(p, step(bs, acc))
+      rounds(p, count, step(count, 0, st))
 
 def benchmark(+balls: Nat) -> U32:
-  rounds(50n, (make(balls, 74755), 0))
+  rounds(50n, balls, (make(balls, 0, 74755, Array.new(Ball, 7n, Ball{0, 0, 0, 0})), 0))
 
 def run(n: Nat, +balls: Nat, r: U32 & Bool) -> U32 & Bool:
   match n:

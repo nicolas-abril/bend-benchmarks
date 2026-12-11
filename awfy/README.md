@@ -15,9 +15,11 @@ each program says how. The rules followed throughout:
 
 - An object becomes a record (`type ... is Data`). Objects that point at each other and
   are updated through those pointers (Richards' tasks and packets) become records in an
-  `Array` indexed by an object id, with ids for pointers; objects that are only ever
-  rebuilt (Bounce's balls, NBody's bodies) become plain values in a `List`, and lists
-  that are never modified (List's elements) are shared values.
+  `Array` indexed by an object id, with ids for pointers; an array of objects updated
+  in place (Bounce's balls) is an `Array` of records, each read, rebuilt and written
+  back in its cell; objects that are only ever rebuilt (NBody's bodies) become plain
+  values in a `List`, and lists that are never modified (List's elements) are shared
+  values.
 - A `while` loop with no structural bound (Richards' scheduler) is a recursive def
   marked `@unsafe`, the shape of the reference, and so are methods that call each other
   (DeltaBlue's planner, Permute's recursion and loop); a counted loop is structural
@@ -53,7 +55,7 @@ The other eight micro benchmarks are below them, not in core.
 
 | program | core | size (no arguments) | prints | Bend, 1 thread | node |
 |---|---|---|---|---:|---:|
-| `bounce` | yes | 36,000 x Bounce (100 balls, 50 steps) | `1331` | 0.90 s | 0.37 s |
+| `bounce` | yes | 36,000 x Bounce (100 balls, 50 steps) | `1331` | 0.34 s | 0.37 s |
 | `cd` | yes | 15 x CD(250 aircraft, 200 frames) | `10830` | 0.87 s | 0.62 s |
 | `deltablue` | yes | 25 x DeltaBlue(n = 12,000) | `chainTest and projectionTest(12000): 24100 checks passed, checksum 755943125` | 0.98 s | 0.49 s |
 | `havlak` | yes | 15 x Havlak(1500 dummy loops; 5213 blocks) | `loops 6102, basic blocks 5213` | 0.97 s | 0.78 s |
@@ -79,18 +81,25 @@ jobs ran on the machine; treat them as within 10-20%.
 its velocity turned. `benchmark()` answers the number of bounces, verified as 1331.
 AWFY runs it with 1500 inner iterations; here 36,000 (`36000n * length(IO.args)`).
 
-State: a `Ball{x, y, xv, yv}` record per ball, in a `List<Ball>` that each step
-rebuilds (the reference updates an `Array` of objects in place); the bounce count is
-threaded beside the list. Deviations:
+State: a `Ball{x, y, xv, yv}` record per ball, in an `Array<Ball>` of 128 cells, the
+first 100 used (the reference's `new Array(100)` of `Ball` objects); each step walks
+the cells in order, reads a ball, bounces it and writes the new record back in its
+cell; the bounce count is threaded beside the array. Deviations:
 - Positions and velocities are `U32` in two's complement; `x < 0` is a sign-bit test and
   `x > 500` a test that the sign bit is clear and `x` is above 500. `Math.abs` is a sign
   test and a negation.
-- The reference iterates a fixed-size `Array` with `for ... of`; here a non-tail
-  recursion over a `List` rebuilds each node (allocation where the reference writes
-  fields). The balls are independent, so the order of the walk does not matter, and it
-  is the reference's anyway.
+- A bounce makes a new `Ball` record and writes it into the ball's cell, where the
+  reference writes the object's fields.
 - `Ball.bounce`'s four `if`s are two calls of one per-axis helper; same tests in the
   same order, same result.
+
+The first port (in git at 0f2282b) kept the balls in a `List<Ball>` that each
+step rebuilt by a non-tail recursion: 0.75 s on bendlang/bend main 7b935ffd against the
+array's 0.34 s (a cluster mini, M4, median of 5; 19.9G against 8.6G instructions; the
+JavaScript reference under bun 0.41 s, under node 26 locally 0.37 s). It is not kept: it
+measured the same work with more allocation. On nicolas-abril/bend `opt/integration`
+(9bce56e6) both run in milliseconds, since #2180 hoists `benchmark()` out of the repeat
+loop.
 
 Expected output: AWFY's `verifyResult` (`1331`), confirmed with the JavaScript
 reference (`node check.js bounce 36000`: `benchmark() = 1331`).
