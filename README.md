@@ -4,21 +4,33 @@ Benchmark programs for Bend (bend2), gathered in one place for measuring the
 compiler and runtime: Bend's own runtime suite, and Bend ports of the Osprey
 compute kernels, the Perceus set and the rest of Koka's benchmarks, Are We Fast
 Yet, kostya/benchmarks, the Computer Language Benchmarks Game, MaPLe's parallel
-ML suite, PolyBench/C and SciMark 2.0. 230 Bend programs; each builds with current bend2 and
+ML suite, PolyBench/C and SciMark 2.0. 233 Bend programs; each builds with current bend2 and
 prints its expected output (last checked on bendlang/bend main 0e2f38f7,
 2026-11-22: 230 of 230 at one thread, about 6 minutes of run time on an M4).
 `closures/` (2026-11-23) adds 14 programs that pass lambdas to defs, kept out of
-the 230 the other notes count: 9 closure spellings and 5 helper-def spellings.
+the 233 the other notes count: 9 closure spellings and 5 helper-def spellings.
 `scimark/` (2026-12-09) adds SciMark 2.0's five kernels, also kept out of the
-230 (checked on bendlang/bend main 7ac3ae51: 5 of 5 at one thread).
+233 (checked on bendlang/bend main 7ac3ae51: 5 of 5 at one thread).
 `calx/` (2026-12-10) adds ten programs of calx's benchmark suite (CSV, logs,
 text, objects, hash maps, sorting, word count, and three parallel kernels), also kept
-out of the 230 (re-ported on Arrays the same day; checked on bendlang/bend main
+out of the 233 (re-ported on Arrays the same day; checked on bendlang/bend main
 24cb8940: 10 of 10 at one thread, the parallel three also at ten).
+On 2026-12-11 twelve ports were re-ported where the reference's array is the
+measured work, on Bend `Array`s instead of lists and cons `String`s (`clbg/pidigits`,
+`reverse-complement`, `regex-redux`; `kostya/json`; `awfy/json`, `bounce`;
+`osprey/listops`; `parallel-ml/interval-tree`, `nearest-nbrs`, `pure-nn`, `delaunay`,
+`delaunay-animation`, and `closures/delaunay-animation` with it; each suite's README
+says what changed), and three spellings were added beside them, which make the 233:
+`kostya/json/list.bend` and `awfy/json/list.bend` (the list ports, kept as a test of
+Bend's `String` and `List` handling) and `osprey/listops/bend/listops-array.bend`
+(an array spelling beside Osprey's list workload). Each re-ported program and each
+added spelling prints its expected output on bendlang/bend main 7b935ffd and
+nicolas-abril/bend `opt/integration` 9bce56e6 at one thread, the parallel ones also
+at ten.
 
 `run.py` runs a core set of 76 (88 with `closures/`, `scimark/` and `calx/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
-which programs are core and why the others are left out; `--set all` runs all 259.
+which programs are core and why the others are left out; `--set all` runs all 262.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -29,11 +41,11 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 | directory | what | programs (core / all) | references | origin |
 |---|---|---:|---|---|
 | `bend-runtime/` | Bend's own runtime suite, the programs the perf gate grades | 17 / 17 | twins in C, TypeScript, Lean | bendlang/bend `bench/runtime`, Apache-2.0 |
-| `osprey/` | the 22 Osprey compute kernels: small recursive and loop kernels | 23 / 39 (22 sequential in `bend/`, 17 forked in `bend-par/`) | Osprey, Rust, C, OCaml, Haskell, some C3, Odin, Mojo | references from Nimblesite/osprey (MIT); Bend ports and C3 / Odin / Mojo from korulang/koru-benchmarks (MIT) |
+| `osprey/` | the 22 Osprey compute kernels: small recursive and loop kernels | 23 / 40 (23 sequential in `bend/`, among them `listops`' array spelling, 17 forked in `bend-par/`) | Osprey, Rust, C, OCaml, Haskell, some C3, Odin, Mojo | references from Nimblesite/osprey (MIT); Bend ports and C3 / Odin / Mojo from korulang/koru-benchmarks (MIT) |
 | `perceus/` | the five Perceus paper programs, plus two `-unsafe` spellings in Koka's shape | 5 / 7 | Koka, C++, OCaml, Haskell, Swift, Java, Lean | koka-lang/koka `test/bench`, Apache-2.0 |
 | `koka-extra/` | Koka's other benchmarks and the FP^2 fully-in-place programs: red-black deletion, sorts, splay and finger trees, zipper traversals | 5 / 17 | Koka and every other version in the Koka repository; C or Python transcriptions where none exists | koka-lang/koka `test/bench`, `test/fip`, `test/perf`, Apache-2.0 |
-| `awfy/` | Are We Fast Yet: the object-oriented macro benchmarks (Richards, DeltaBlue, CD, Havlak, JSON) and the micro ones | 6 / 14 | JavaScript (Richards and DeltaBlue not copied, licence unclear) | smarr/are-we-fast-yet; MIT, BSD-3, Apache-2.0 per program |
-| `kostya/` | kostya/benchmarks: a Brainfuck interpreter, Base64, JSON, matmul, primes | 2 / 5 | Haskell, OCaml, C, C++, JavaScript | kostya/benchmarks, MIT |
+| `awfy/` | Are We Fast Yet: the object-oriented macro benchmarks (Richards, DeltaBlue, CD, Havlak, JSON) and the micro ones | 6 / 15 (`json` with its list spelling) | JavaScript (Richards and DeltaBlue not copied, licence unclear) | smarr/are-we-fast-yet; MIT, BSD-3, Apache-2.0 per program |
+| `kostya/` | kostya/benchmarks: a Brainfuck interpreter, Base64, JSON, matmul, primes | 2 / 6 (`json` with its list spelling) | Haskell, OCaml, C, C++, JavaScript | kostya/benchmarks, MIT |
 | `clbg/` | the Computer Language Benchmarks Game, all ten programs | 6 / 10 | C, OCaml, GHC, Python; `float` copies of the C for the F32 ports | benchmarksgame-team/benchmarksgame, BSD-3 |
 | `parallel-ml/` | MaPLe's parallel ML suite: 81 of its 87 benchmarks (sorting, geometry, graphs, text, numerics, audio and image) | 8 / 81 | the MaPLe sources and mpllib; a sequential C version of each, which made `expected.txt` | MPLLang/parallel-ml-bench and mpllib, MIT |
 | `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
@@ -52,7 +64,7 @@ repository.
 ## Running
 
     python3 tools/run.py ~/path/to/bend2-checkout                 # the 76 core programs, one thread, GPU off
-    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 230
+    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 262
     python3 tools/run.py ~/path/to/bend2-checkout --filter perceus --time
     python3 tools/run.py ~/path/to/bend2-checkout --threads 10 --gpu on
     python3 tools/run.py ~/path/to/bend2-checkout --set all --list  # print the selection only
