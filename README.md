@@ -4,19 +4,21 @@ Benchmark programs for Bend (bend2), gathered in one place for measuring the
 compiler and runtime: Bend's own runtime suite, and Bend ports of the Osprey
 compute kernels, the Perceus set and the rest of Koka's benchmarks, Are We Fast
 Yet, kostya/benchmarks, the Computer Language Benchmarks Game, MaPLe's parallel
-ML suite and PolyBench/C. 230 Bend programs; each builds with current bend2 and
+ML suite, PolyBench/C and SciMark 2.0. 230 Bend programs; each builds with current bend2 and
 prints its expected output (last checked on bendlang/bend main 0e2f38f7,
 2026-11-22: 230 of 230 at one thread, about 6 minutes of run time on an M4).
 `closures/` (2026-11-23) adds 14 programs that pass lambdas to defs, kept out of
 the 230 the other notes count: 9 closure spellings and 5 helper-def spellings.
+`scimark/` (2026-12-09) adds SciMark 2.0's five kernels, also kept out of the
+230 (checked on bendlang/bend main 7ac3ae51: 5 of 5 at one thread).
 `calx/` (2026-12-10) adds ten programs of calx's benchmark suite (CSV, logs,
 text, objects, hash maps, sorting, word count, and three parallel kernels), also kept
 out of the 230 (re-ported on Arrays the same day; checked on bendlang/bend main
 24cb8940: 10 of 10 at one thread, the parallel three also at ten).
 
-`run.py` runs a core set of 76 (85 with `closures/` and `calx/`) by default: one program per kind of work, so that
+`run.py` runs a core set of 76 (88 with `closures/`, `scimark/` and `calx/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
-which programs are core and why the others are left out; `--set all` runs all 254.
+which programs are core and why the others are left out; `--set all` runs all 259.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -35,6 +37,7 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 | `clbg/` | the Computer Language Benchmarks Game, all ten programs | 6 / 10 | C, OCaml, GHC, Python; `float` copies of the C for the F32 ports | benchmarksgame-team/benchmarksgame, BSD-3 |
 | `parallel-ml/` | MaPLe's parallel ML suite: 81 of its 87 benchmarks (sorting, geometry, graphs, text, numerics, audio and image) | 8 / 81 | the MaPLe sources and mpllib; a sequential C version of each, which made `expected.txt` | MPLLang/parallel-ml-bench and mpllib, MIT |
 | `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
+| `scimark/` | SciMark 2.0, its five kernels: FFT, SOR, Monte Carlo, sparse matrix-vector product, LU with pivoting | 3 / 5 | SciMark's C; a `float` copy of its kernels with a driver, which made `expected.txt` | NIST SciMark 2.0 (ANSI C, `scimark2_1c.zip`), public domain |
 | `calx/` | ten programs of calx's suite: a CSV report, log analysis, building and splitting text, many small objects, hash maps, sorting, word count; parallel mandelbrot, spectral-norm and a float sum (`files` not ported: Bend's IO cannot make or remove folders and files) | 4 / 10 | C, Calx, Go, Rust, Python; `float` copies of the parallel C; `inputs.c`, calx's input generator in C | ellipog/calx `bench/suite`, MIT |
 | `respelled/` | programs from the suites above written the way current Bend reads best: `queens` (3 versions), `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 0 / 10 | the program they respell | the bend2 optimisation work |
 | `closures/` | programs that pass lambdas to defs: the closure spellings of parallel-ml's palindrome, wc and delaunay-animation, and six written for the suite (bind chains, a lambda through two defs, a continuation a recursion passes on, Base's searches, a parallel loop with a lambda body, and a closure-free control), each but the control with a helper-def spelling | 5 / 14 (9 closure spellings, 5 `helpers.bend`) | the helper-def spellings | parallel-ml ports (MIT); the rest this repository, MIT |
@@ -43,7 +46,7 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 Each suite's `ORIGIN.md` gives the exact upstream commit and licence of every file,
 and its `README.md` lists, per program, the size it runs at, every deviation from
 the original and how `expected.txt` was checked. The ports in `koka-extra/`,
-`awfy/`, `kostya/`, `clbg/`, `parallel-ml/`, `polybench/` and `calx/` were written for this
+`awfy/`, `kostya/`, `clbg/`, `parallel-ml/`, `polybench/`, `scimark/` and `calx/` were written for this
 repository.
 
 ## Running
@@ -131,12 +134,12 @@ before drawing conclusions from a ratio to a reference:
   differs from the original's output: `clbg/mandelbrot` (762 of 36M pixels),
   `clbg/spectral-norm` and `n-body` (printed to 5 and 4 decimals), `awfy/mandelbrot`
   (18, not 191), `awfy/nbody`, `parallel-ml/linefit` (`correct? no`), all of
-  `polybench`. 64-bit hashes became 32-bit ones (`parallel-ml`: mpllib's own
+  `polybench` and `scimark`. 64-bit hashes became 32-bit ones (`parallel-ml`: mpllib's own
   `hash32`).
 - Outputs too big for `expected.txt` are printed as a byte count and FNV-1a hash:
   `clbg/fasta`, `reverse-complement`, `mandelbrot`; `clbg/digest.c` computes the same
-  from a reference's output. `parallel-ml` and `polybench` print a hash of the
-  result where the original prints nothing checkable.
+  from a reference's output. `parallel-ml`, `polybench` and `scimark` print a hash of the
+  result where the original prints nothing checkable (SciMark prints Mflops).
 - Inputs are generated in the program, not read: `clbg/k-nucleotide`,
   `reverse-complement`, `regex-redux` (fasta's generator), `parallel-ml/tokens`,
   `seam-carve` and the graph benchmarks (mpllib's generators, not the files MaPLe's

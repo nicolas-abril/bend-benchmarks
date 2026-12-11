@@ -1,0 +1,17 @@
+SciMark 2.0 (NIST), ANSI C version: public domain
+
+SciMark 2.0 was written by Roldan Pozo and Bruce Miller at the National
+Institute of Standards and Technology (NIST). Its source files carry no
+notice; the licence is stated on the SciMark credits page,
+https://math.nist.gov/scimark2/credits.html (fetched 2026-12-09), under
+"License":
+
+  As this software was developed as part of work done by the
+  United States Government, it is not subject to copyright,
+  and is in the public domain.  We would, however, appreciate
+  acknowledgements if this work is found useful.
+
+The same page credits the Java FFT kernel, from which the C one was
+translated, to components of the GNU Scientific Library (C code developed by
+Brian Gough), and says SciMark 2.0 contains components from NIST's Java
+Numerical Toolkit (JNT).

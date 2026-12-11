@@ -1,0 +1,9 @@
+# Three of the five kernels, the kinds of work no other core program does: a
+# complex FFT with sin and a twiddle recurrence (fft), a random-number
+# generator on a 17-entry array (monte-carlo) and indirect indexing through a
+# column array (sparse-matmult). Left out: sor (an in-place stencil, as
+# polybench/seidel-2d is) and lu (a dense factorisation, as polybench/lu is;
+# this one pivots).
+fft/main.bend
+monte-carlo/main.bend
+sparse-matmult/main.bend
