@@ -86,8 +86,9 @@ for its suite's input directory. Before the first such program of a suite,
 (`--inputs ROOT`, default `~/.cache/bend-benchmarks/inputs`, gives `DIR =
 ROOT/<suite>`; files already there are kept), and then runs the program with
 those arguments after `-RTS`. The files are not committed (calx's are about
-250 MB). Today only `calx/` has them (`csv`, `logs`, `wordcount`, `sort`,
-`hashmap`; see `calx/README.md`). By hand:
+250 MB). Today `calx/` has them (`csv`, `logs`, `wordcount`, `sort`,
+`hashmap`; see `calx/README.md`), and `kostya/` (`json`'s 57.6 MB document; see
+`kostya/README.md`). By hand:
 
     sh calx/inputs.sh /tmp/calx-in
     ./x +RTS --threads 1 --gpu off -RTS /tmp/calx-in/words.txt   # calx/wordcount

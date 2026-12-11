@@ -12,7 +12,7 @@ fields. Times are one M4 core: Bend at `+RTS --threads 1 --gpu off -RTS` built w
 |---|---|---|---|---:|---:|
 | `bf` | yes | `brainfuck/bf.hs` | `bench.b`, once | 4.6 s | 1.4 s (OCaml `bf.ml`) |
 | `base64` | yes | `base64/test-nolib.c` | 131,072 bytes, 8,192 encodes and 8,192 decodes | 1.0 s | 0.57 s (C, clang -O3) |
-| `json` | no | `json/test.js` | 262,144 coordinates (57.6 MB of text), half the reference's 524,288 | 0.64 s (0.35 s of it generating the text) | 0.16 s (node, `calc` only) |
+| `json` | no | `json/test.js` | a 57.6 MB file of 262,144 coordinates (`inputs.sh`), half the reference's 524,288 | 0.10 s | 0.17 s (node; bun 0.09 s) |
 | `matmul` | no | `matmul/matmul.c` | n = 1500, as the reference | 2.6 s | 2.1 s (C, clang -O3, double) |
 | `primes` | no | `primes/primes.cpp` | bound 5,000,000, prefix 32338, 16 searches (the reference: one) | 1.1 s | 0.04 s per search (C++, clang++ -O3) |
 
@@ -20,7 +20,13 @@ fields. Times are one M4 core: Bend at `+RTS --threads 1 --gpu off -RTS` built w
 out of core: they duplicate programs elsewhere in the repository (`awfy/json`;
 `polybench/gemm` and `bend-runtime/tree-matmul`; `osprey/primes` and `awfy/sieve`).
 
-`kostya/json` needs about 0.94 GB resident (the whole document is one cons-list string).
+`kostya/json` reads its input file, as the reference does: `inputs.sh DIR` writes it
+(`DIR/1.json`, `json/generate.py 262144`, 57.6 MB, about 5 s, not committed), and
+`tools/run.py` runs it once into its inputs directory and passes the path from
+`json/args.txt` (see the top README's "Running"). By hand:
+
+    sh kostya/inputs.sh /tmp/kostya-in
+    ./json +RTS --threads 1 -RTS /tmp/kostya-in/1.json
 
 Not ported: `brainfuck/mandel.b`, the suite's second Brainfuck program: the OCaml
 interpreter takes 21 s on it here, and its size is the program text, which cannot be
@@ -105,21 +111,26 @@ average of every coordinate's `x`, `y` and `z`. Prints `x: -5.503e-30, y: 5.498e
 The input is the document of `json/generate_json.rb`: the same keys, values of the same
 form (`-d.ddd...e-30`, `d.ddd...e+30`, `0.ddd...`, a six-letter name and a number below
 10,000, `"opts": {"1": [1, true]}`), and the pretty-printing of Ruby's
-`JSON.pretty_generate`, with 262,144 x length(IO.args) coordinates, half of the
-reference's 524,288 (57.6 MB of text). The full size runs in 1.3 s but needs 1.9 GB
-resident, because the text is one cons-list `String`; half the size runs in 0.64 s in
-0.94 GB. Ruby's `rand` is unseeded, so the reference's input differs on every run; here
-draw j of coordinate i is a 32-bit hash (lowbias32) of 64i + j, and
-`kostya/json/generate.py` (this repository) writes the identical text for the reference
-to read.
+`JSON.pretty_generate`, with 262,144 coordinates, half of the reference's 524,288
+(57.6 MB of text). Ruby's `rand` is unseeded, so the reference's input differs on every
+run; here draw j of coordinate i is a 32-bit hash (lowbias32) of 64i + j, and
+`json/generate.py` (this repository) writes the text. `inputs.sh` makes the file and the
+program reads the file named by its argument (`args.txt`: `$INPUTS/1.json`), as the
+reference reads `/tmp/1.json`; the size is the file's.
 
-The program generates the document as one `String`, then parses it into a tree, as
-`JSON.parse` does: objects are lists of `Member{key, value}` in order, arrays are lists,
-numbers become `F32` as they are read, strings are captured text. The parser is a
-recursive descent like `awfy/json`'s, with failure values for `SyntaxError` and `@unsafe`
-readers. `calc` finds `"coordinates"` in the top object, walks the array, and takes each
-coordinate's `x`, `y`, `z` in one walk of its five members (a member's name matched as a
-one-character literal; the last member of a name wins, as in `JSON.parse`). Deviations:
+`main.bend` reads the file with byte-words (`tools/lib/byte-words/`, as `calx/`'s ports)
+into an `Array<U32>`, four bytes a word, and parses its bytes (`byte_at`; `le32_at` for
+the literals `true`, `null`, `alse`), as V8's `JSON.parse` does its string: a recursive
+descent whose values (`JV`: null, true, false, an `F32`, or a start and length) are pushed
+on a value stack (an `Array<JV>`, doubled when full) as they are read; at an array's `]`
+its values move off the stack into a run of slots of their own, and the array is that
+run's start and length (V8: the stack's top copied into a `FixedArray` of exactly that
+size). Every run is cut from one arena, an `Array<JV>` doubled when full; an object is
+the same, its members (key, value) a run of pairs. A string, key or value, is the
+start and length of its bytes in the text. `calc` takes the top object's `"coordinates"`
+(the key compared as three four-byte windows), walks its run and takes each
+coordinate's `x`, `y`, `z` in one walk of its five members (a one-byte key; the last of a
+name wins, as in `JSON.parse`). Deviations:
 - Numbers are `F32` (Bend has no 64-bit float). A number keeps its first nine
   significant digits exactly in a `U32` (further digits are read and ignored), and its
   value is `m / 10^(k-1) * 10^exponent`, through `F32.pow`, so that `1e-30` and `1e+30`
@@ -127,15 +138,37 @@ one-character literal; the last member of a name wins, as in `JSON.parse`). Devi
 - The averages print to four significant digits (JavaScript's `toExponential(3)`), not
   `console.log`'s 17. At this size `F32` and the reference's doubles agree to those four
   digits (they also agree at 32,768 coordinates).
-- Building the 57.6 MB string is part of the run, about 0.35 s of the 0.64 s; the
-  reference reads its file before its timer starts.
+- Strings point into the text (V8 copies them out, and makes keys internalized
+  strings); escapes are checked but kept as written, which this document never needs.
+  `\u` escapes fail; the document has none.
+- Objects are runs of (key, value) pairs, looked up by a walk (V8: objects with hidden
+  classes, the keys looked up through them).
 - The generator: a deterministic hash replaces Ruby's `rand`; a name's six letters may
   repeat (Ruby's `sample(6)` picks distinct ones); digit counts are fixed (16
   significant digits for `x`, 17 for `y`, 16 decimals for `z`) where Ruby prints the
   shortest representation (15 to 17 digits).
 - Kept from the reference: its two self-checks of `calc` on one-coordinate documents run
-  first. Dropped: the `notify` calls.
-- `\u` escapes are not supported; the document has none.
+  first (their text packed into words as a file would be). Dropped: the `notify` calls.
+
+`list.bend` is the first port (fffb9f4, apart from reading the file), kept as a
+test of Bend's `String` and `List` handling: it reads the same file as one `String`
+(`File.size`, then `File.read`; `readFileSync`'s string) and parses it into a tree of
+lists: objects are lists of `Member{key, value}` in order, arrays lists, strings captured
+`String`s, the parser a recursive descent like `awfy/json`'s on the rest of the input.
+Same output; it needs about 1.4 GB resident (the text a cons list, about 24 bytes a
+character). Until 2026-12-11 it built the document in the program instead (0.35 s of its
+time), and was the only `json` program.
+
+Times: a cluster mini (M4), one thread, the median of 5 (wall, then cycles), peak
+resident; Bend main 7b935ffd and nicolas-abril/bend `opt/integration` 9bce56e6; the
+reference `json/test.js` with the file path from its argument, on the same file (`bun`
+1.x there, JavaScriptCore; node 26 on the local M4: 0.17 s, 329 MB):
+
+| program | Bend main | Bend opt/integration | reference (bun) |
+|---|---|---|---|
+| `main.bend` (arrays) | 0.10 s, 0.44 G cycles, 2.92 G instructions, 258 MB | 0.09 s, 0.39 G, 2.23 G, 258 MB | 0.09 s, 0.42 G, 2.21 G, 175 MB |
+| `list.bend` (reads the file as a `String`) | 0.67 s, 2.95 G, 12.2 G, 1,380 MB | 0.73 s, 3.20 G, 10.8 G, 1,492 MB | |
+| first port (generated its text) | 0.53 s, 2.32 G, 7.8 G, 893 MB | 0.36 s, 1.61 G, 5.7 G, 305 MB | |
 
 Expected output: node running `reference/javascript/json.js` (upstream `json/test.js`,
 the file path changed in a scratch copy) on `generate.py 262144`'s text prints x

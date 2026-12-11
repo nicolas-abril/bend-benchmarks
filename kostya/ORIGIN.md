@@ -14,5 +14,5 @@ unchanged apart from a header (`haskell/bf.hs`, `ocaml/bf.ml`, `c/base64-nolib.c
 `base64/test-nolib.c`, `javascript/json.js` from `json/test.js`, `ruby/generate_json.rb`,
 `c/matmul.c`, `cpp/primes.cpp`); `reference/brainfuck/bench.b` is the Brainfuck program
 `bf` runs (also embedded in `bf/main.bend`), copied unchanged. `json/generate.py` was
-written for this repository (MIT): it writes the document `kostya/json` generates, for the
-reference to read.
+written for this repository (MIT): it writes the document `kostya/json` reads, for the
+port and the reference to read; `inputs.sh` (this repository, MIT) runs it.
