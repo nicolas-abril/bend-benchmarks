@@ -68,11 +68,11 @@ buffers the C builds (text's three, csv's field buffers, logs' folded path) are
 `Array<U32>`s holding a byte a slot (the representation of
 `parallel-ml/ocaml-mandelbrot`'s and `parmandel`'s bitmaps); the C's hand-written hash tables are the same open-addressing tables on
 arrays, with the same hash (FNV-1a's low 32 bits give the C's slots, see `hashmap`);
-the arrays sort.c hands to `qsort` are sorted by a bottom-up merge sort written in the
-port (macOS's `qsort` is not a merge sort). Small arrays of structs that are not the
-measured work (csv's 40 groups, logs' methods and paths, wordcount's top list) are
-read out into lists at the end and sorted with Base's `List.sort`, a merge sort, as
-noted per program; `objects` keeps its records, names and value lists as datatypes
+the arrays sort.c and wordcount.c hand to `qsort` are sorted by a bottom-up merge sort
+written in the port (macOS's `qsort` is not a merge sort). Small arrays of structs that
+are not the measured work (csv's 40 groups, logs' methods and paths) are read out into
+lists at the end and sorted with Base's `List.sort`, a merge sort, as noted per
+program; `objects` keeps its records, names and value lists as datatypes
 (see there). A byte in a 32-bit slot takes four times the C's memory; a packed file
 the same as the C's buffer.
 
@@ -96,7 +96,7 @@ their times including making the input. The last column is the first ports'
 | `objects` | yes | 20 rounds of 200,000 (the same) | | 0.78 | 0.23 | 0.38 | | unchanged |
 | `hashmap` | no | 2,000,000 integer keys, 500,000 strings, 53 MB read (the same) | 0.013 | 0.350 | 0.336 | 0.275 | 0.44 / 0.42 | 0.97 / 0.58 |
 | `sort` | no | 5,000,000 integers and doubles, 1,000,000 strings, 93 MB (the same) | 0.022 | 1.276 | 1.227 | 1.041 | 1.28 / 1.24 | 1.19 / 0.75 at 400,000 and 80,000 |
-| `wordcount` | no | 5,000,000 words, 45 MB (the same) | 0.010 | 0.173 | 0.169 | 0.103 | 0.55 / 0.56 | 1.07 / 1.00 at 1,000,000 |
+| `wordcount` | no | 5,000,000 words, 45 MB (the same) | 0.010 | 0.116* | 0.113* | 0.091* | 0.55 / 0.56 | 1.07 / 1.00 at 1,000,000 |
 | `parmandel` | no | 6,000 by 6,000 (the same) | 1.23 / 0.26 | 1.22 / 0.25 | 1.22 / 0.24 | unchanged |
 | `parspectral` | no | n = 5,500 (the same) | 0.76 / 0.13 | 0.70 / 0.12 | 0.78 / 0.16 | unchanged |
 | `parsum` | no | 1,024,000,000 strips (2,000,000,000) | 0.60 / 0.09 | 0.59 / 0.09 | 0.59 / 0.10 | unchanged |
@@ -104,14 +104,18 @@ their times including making the input. The last column is the first ports'
 \* `logs` since its word-at-a-time search and key arena (main 698b3c90, integration
 79d010ee): a cluster mini (M4), wall seconds, the median of 9 runs, the local machine
 being busy; there the first version took 0.258 s on main, 0.234 s on integration, and
-the C 0.127 s (locally 0.293, 0.293 and 0.139).
+the C 0.127 s (locally 0.293, 0.293 and 0.139). `wordcount` since its table became
+an array of `Slot` records with keys compared a word at a time and its ranking an
+array sort (main 7b935ffd, integration 9bce56e6): likewise, a cluster mini, the
+median of 9; there the earlier version took 0.152 s on main, 0.147 s on integration,
+and the C 0.091 s (locally 0.173, 0.169 and 0.103).
 
 `csv` reading its file (0.200 s) is slower than it was making the file in the program
 (0.15 s, of which making the file about 0.06 s), with fewer instructions (2.52G
 against 2.93G) but more cycles (0.79G against 0.63G); not looked into (a code
 placement effect is likely; the unpacked variant above runs the same). Peak memory
 on main: `sort` 233 MB (C 105 MB), `hashmap` 224 MB (285 MB), `logs` 149 MB (128 MB),
-`wordcount` 83 MB (50 MB), `csv` 69 MB (39 MB), `text` 386 MB (78 MB), `objects`
+`wordcount` 75 MB (50 MB), `csv` 69 MB (39 MB), `text` 386 MB (78 MB), `objects`
 124 MB (37 MB). The five that read files took 328, 279, 265, 130 and 108 MB with
 byte-words at ac0ea0f, whose `read` held a buffer of the whole file beside the array
 while it copied; since 6d75223 it reads straight into the array (a cluster mini, main
@@ -284,10 +288,13 @@ a vocabulary of 50,000 made-up words drawn by Zipf's law, one word in 10 capital
 one in 20 each followed by `.`, `,` or `'s`, twelve to a line) with byte-words into an
 `Array<U32>`, four bytes a word. Then, as the C: lowercases it in place, splits it into
 runs of ASCII letters (so `'s` counts as the word `s`), and counts them in an
-open-addressing table on three `Array<U32>`s (the C's `Slot`: the word's start + 1 in
-the text, its length, its count; 1,024 slots to start, FNV-1a, linear probing, keys
-compared by length then bytes, doubled at half full). Prints `words`, `distinct` and
-the 20 most common, ties by the word.
+open-addressing table, an `Array<Slot>` (the C's array of `Slot` structs, a `Slot`
+record of three `U32`s in a 16-byte cell as the C's: the word's start + 1 in the text,
+its length, its count; 1,024 slots to start, FNV-1a, linear probing, keys pointing
+into the text and compared there by length then bytes, doubled at half full). Copies
+the used slots into an `Array<Slot>` (the C's `top`), sorts it by count, more first,
+then by the word (the C's `by_count`: `memcmp` of the shorter length, then the
+lengths), and prints `words`, `distinct` and the first 20.
 
 Size: 5,000,000 words (`inputs words 5000000`, 44.7 MB), calx's size (the list port
 ran 1,000,000).
@@ -297,9 +304,25 @@ Deviations:
   bits plus 63 reach bit 7 from `A` up, plus 37 from `[` up, and bytes from 128 are
   kept (the C: a byte at a time, `A` to `Z`). The same bytes come out.
 - The hash is FNV-1a 64's low 32 bits, which give the C's slots (see `hashmap`).
-- The ranking: the table's words are read out into a list of (word, count) records
-  and sorted with Base's `List.sort` (the C: copies the slots into an array and
-  `qsort`s it); 48,556 entries.
+- The key compare (the C's `memcmp`) goes a word at a time, as a C library's: each
+  side's next four bytes from its last aligned word and the one after, the last
+  window masked to the bytes left. The ranking's tie compare goes a byte at a time.
+- The ranking's sort is a bottom-up merge sort (the C: `qsort`); 48,556 entries.
+- The split is one loop over the bytes holding where the current word started (the
+  C: two loops, to a word's start and to its end); spelled as the C's two loops it
+  ran 0.04 G cycles slower on main.
+- An earlier version (915befc) kept the table in three `Array<U32>`s, compared keys a
+  byte at a time and ranked a list of (word, count) records with Base's `List.sort`,
+  building every word's `String`: 1.6 to 1.7 times the C (above). Bounded on a cluster
+  mini (cycles, main / integration / C, by programs stopped after each phase): the
+  table took 0.25 / 0.26 / 0.10 G and the ranking 0.08 / 0.05 / 0.02 G; now 0.13 /
+  0.13 / 0.10 G and 0.03 / 0.03 / 0.03 G. The `Slot` array alone changed little; the
+  word-at-a-time compare and the array sort took the rest. What is left (1.2 to 1.3
+  times the C) is mostly reading bytes from the packed words: each `byte_at` is a
+  word read, a shift and a mask where the C reads a byte, and the scan and the hash
+  read every byte (scan 0.23 / 0.22 / 0.17 G, hash 0.07 / 0.07 / 0.05 G); with
+  `byte_at` made one byte load by hand in the generated C the port runs at 1.1 times
+  the C.
 
 expected.txt: `wordcount.c` on `inputs words-fixed 5000000`, which at this size writes
 the same bytes as `inputs words` (calx's f64 Zipf draw; `words-fixed` is the
