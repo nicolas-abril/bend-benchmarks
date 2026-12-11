@@ -59,7 +59,7 @@ The other eight micro benchmarks are below them, not in core.
 | `cd` | yes | 15 x CD(250 aircraft, 200 frames) | `10830` | 0.87 s | 0.62 s |
 | `deltablue` | yes | 25 x DeltaBlue(n = 12,000) | `chainTest and projectionTest(12000): 24100 checks passed, checksum 755943125` | 0.98 s | 0.49 s |
 | `havlak` | yes | 15 x Havlak(1500 dummy loops; 5213 blocks) | `loops 6102, basic blocks 5213` | 0.97 s | 0.78 s |
-| `json` | yes | 2,000 x Json (25,820-character document) | `head is an object, operations an array of 156` | 1.00 s | 0.50 s |
+| `json` | yes | 2,000 x Json (25,820-character document) | `head is an object, operations an array of 156` | 0.21 s | 0.53 s |
 | `richards` | yes | 1,000 x Richards (idler count 10,000) | `queuePacketCount 23246, holdCount 9297` | 0.73 s | 0.60 s |
 | `list` | no | 16,000 x List | `10` | 0.91 s | 0.42 s |
 | `mandelbrot` | no | 50 x Mandelbrot(500) | `18` (F32; AWFY's double: 191) | 0.98 s | 1.05 s |
@@ -293,40 +293,64 @@ document, a recorded message of the RAP web toolkit (`RAP_BENCHMARK_MINIFIED`).
 156 values; the port prints exactly that. AWFY runs it with 100 inner iterations; here
 2,000 (`2000n * length(IO.args)`). The document is a Bend `String` literal at the end of
 `main.bend`, split into 200-character pieces joined by `++` (a single 25,820-character
-literal overflows the compiler's stack), built once and shared by every iteration, as the
-JavaScript constant is.
+literal overflows the compiler's stack), packed once into an `Array<U32>`, four bytes a
+word (byte-words' layout, `tools/lib/byte-words/`), which every iteration reads, as the
+JavaScript string constant.
 
-State: the Parser's state (the input, the index of `current`, the capture buffer) is the
-rest of the input, a `String` whose head is `current`, handed from reader to reader; a
-reader answers the value it read and the rest. The values are a `JsonValue` type with one
-constructor per class: `JsonObject` keeps the reference's three fields (`names` and
-`values`, the two Vectors as lists built in order, each with its size, and the
-`HashIndexTable`, a 32-slot `Array<U32>` keyed by `name.length * 1402589 & 31`);
-`JsonArray` keeps its values list and size; `JsonNumber` and `JsonString` keep their
-captured text; the three shared `JsonLiteral` instances are three constructors.
+State: the Parser's state (the input, the index of `current`) is the packed input and an
+index, a byte read with `byte_at` (`le32_at` for the literals' four bytes), handed from
+reader to reader with the heap and the value just read (`P`). The values are a
+`JsonValue` datatype with one constructor per class, each a few words: `JsonObject` keeps
+the reference's three fields, its `names` and `values` Vectors (each a run of slots in
+the heap: start and capacity, and their size) and its `HashIndexTable` (the start of its
+32 slots); `JsonArray` its `values` Vector; `JsonNumber` and `JsonString` the start and
+length of their text in the input (the reference's `substring`); the three shared
+`JsonLiteral` instances are three constructors. The heap is AWFY's object memory: every
+`som.Vector`'s storage is a run of slots of one `Array<JsonValue>`, taken at its top on
+the first `append` (`INITIAL_SIZE`, 10 slots) and, when full, a run twice as long into
+which the old one is copied (`append`'s `storage.slice()`, the old run left behind as
+garbage); every `HashIndexTable` is 32 slots, zeroed, of one `Array<U32>`. Both arrays
+double when full. Each parse starts them empty again (their tops back at 0), and the
+arrays are handed on to the next iteration with the input.
 Deviations:
-- A `ParseException` is a failure value (`RFail`, `CapFail`, ...) that every reader
-  passes up instead of continuing: the effect of the reference's `throw`. Messages are
-  the reference's, except that a truncated literal such as `tru` says `Expected literal
+- A `ParseException` is a failure value (`PFail`, `SF`) that every reader passes up
+  instead of continuing: the effect of the reference's `throw`. Messages are the
+  reference's, except that a truncated literal such as `tru` says `Expected literal
   true` instead of "Unexpected end of input". No error occurs on the document.
 - Line and column tracking is left out: `read()` keeps it only for error messages, and
   the document has no newline.
-- `startCapture`/`endCapture` (a `substring` of the input) become consing the characters
-  as they are read; the capture also counts its length, which `stringHash` needs
-  (JavaScript has a string's length at hand).
-- `readValue`'s switch and the character tests (`readChar`, `isDigit`, `isWhiteSpace`)
-  are matches on character literals; the three `readDigit` loops of `readNumber` share
-  one template def, instantiated per continuation.
-- `readValue`, `readArray` and `readObject` recurse on the rest of the input, which is
-  not a structural part of their argument, so they are `@unsafe`; the string, number and
-  white-space readers are structural.
-- The `do ... while (readChar(','))` loops of `readArray` and `readObject` are non-tail
-  recursions that build the value lists in order.
-- `JsonObject.get` hands the object's lists back as it reads them; `indexOf`'s "not
-  implemented" throw becomes an absent answer, which then fails verification. Both
-  lookups succeed on this document.
+- A string or number points into the input (`substring`). `readEscape` checks an
+  escape but leaves it as written (the reference builds the unescaped text in its
+  `captureBuffer`); the document has no escape.
+- The heap is reused by each parse, where JavaScript's collector reclaims the objects
+  of the last one; both a `JsonObject`'s Vectors grow together (their capacities are
+  always equal, as in the reference, and both are kept).
+- `readValue`, `readArray` and `readObject` recurse on the rest of the input, so they
+  are `@unsafe`, as are the scanning loops (strings, numbers, white space).
+- `JsonObject.get`'s `indexOf` "not implemented" throw becomes an absent answer, which
+  then fails verification. Both lookups succeed on this document.
 - An unterminated string fails with "Unexpected end of input"; in the reference,
   `readStringInternal` loops forever at the end of the input.
+
+`list.bend` is the first port, kept as a test of Bend's `String` and `List` handling
+(same size and output): the input is the rest of a `String`, handed from reader to
+reader; the Vectors are lists built in order with their size, captures cons the
+characters read, the `HashIndexTable` a 32-slot `Array<U32>` per object.
+
+Times: a cluster mini (M4), one thread, the median of 5 (wall, then cycles and
+instructions); Bend main 7b935ffd and nicolas-abril/bend `opt/integration` 9bce56e6;
+`bun check.js json 2000` there (JavaScriptCore); `node check.js json 2000` on the local
+M4 (node 26) took 0.53 s. Peak resident: Bend 4.5 MB, bun 128 MB, node 71 MB.
+
+| program | Bend main | Bend opt/integration | bun |
+|---|---|---|---|
+| `main.bend` (arrays) | 0.21 s, 0.95 G cycles, 6.5 G instructions | 0.10 s, 0.45 G, 3.5 G | 0.43 s, 2.24 G, 13.5 G |
+| `list.bend` | 0.84 s, 3.73 G, 16.0 G | 0.00 s, 0.01 G, 0.04 G * | |
+
+\* opt/integration parses the document once: the parse of a shared constant is the
+same every iteration, and #2180 (on opt/integration) hoists the harness loop's
+`benchmark()` out of the repeat. The array port threads its arrays through the iterations, so every
+parse runs.
 
 Expected output: AWFY's `verifyResult`, confirmed with the JavaScript reference (`node
 check.js json 2000` verifies).

@@ -8,77 +8,146 @@
 # Json: parse a 25,820-character JSON document (a recorded RAP web-UI
 # message) into JsonObject, JsonArray, JsonNumber, JsonString and literal
 # values, then check that its "head" is an object and its "operations" an
-# array of 156. The parser is the reference's recursive descent: its state,
-# the input string and the index of `current`, is the rest of the input (a
-# String, whose head is `current`), handed from reader to reader. A
-# JsonObject keeps the reference's fields: names and values (Vectors, here
-# lists built in order with their size) and the HashIndexTable (a 32-slot
-# Array<U32> keyed by name length). A ParseException is a failure value that
-# every reader passes up. The harness loop parses the document
-# 2,000 x length(IO.args) times and prints what it verified.
+# array of 156. The parser is the reference's recursive descent over the
+# input, here its bytes packed four to a word in an Array<U32> (the
+# reference's string), read at an index. The objects live in a heap: every
+# som.Vector's storage (JsonArray's values, JsonObject's names and values)
+# is a run of slots in one Array<JsonValue>, allocated at its top (10 slots
+# at the first append, INITIAL_SIZE) and copied into a run twice as long
+# when full, as Vector.append copies its storage; every HashIndexTable is 32
+# slots of an Array<U32>. A JsonValue holds its vectors' runs (start,
+# capacity, size); a string or a number is the start and length of its text
+# in the input (substring). Each parse starts the heap empty again. A
+# ParseException is a failure value that every reader passes up. The
+# harness loop parses the document 2,000 x length(IO.args) times and prints
+# what it verified.
 
 import Base
+import ../../tools/lib/byte-words/words.bend as W
 
-# JsonValue: one constructor per class of the reference. JsonObject keeps the
-# reference's three fields (the names and values Vectors, here lists built in
-# order, with their size, and the HashIndexTable, a 32-slot Array<U32>);
-# JsonArray its values Vector. JsonLiteral's three shared instances are three
-# constructors.
-type JsonValue is Type:
-  JObject{names: List<&1, String>, values: List<&1, JsonValue>, size: U32, table: Array<U32>}
-  JArray{values: List<&1, JsonValue>, size: U32}
-  JNumber{string: String}
-  JString{string: String}
+# JsonValue: one constructor per class of the reference, each a few words.
+# JsonObject keeps its names and values Vectors (each a run in the heap:
+# start and capacity, and their common size) and its HashIndexTable (the
+# start of its 32 slots); JsonArray its values Vector; JsonNumber and
+# JsonString their text (start and length in the input). JsonLiteral's three
+# shared instances are three constructors.
+type JsonValue is Data:
+  JObject{nat: U32, ncap: U32, vat: U32, vcap: U32, size: U32, table: U32}
+  JArray{at: U32, cap: U32, size: U32}
+  JNumber{at: U32, len: U32}
+  JString{at: U32, len: U32}
   JNull{}
   JTrue{}
   JFalse{}
 
-# A reader's answer: the value and the rest of the input (the Parser's
-# `current` is the head of the rest), or a ParseException's message, which
-# every reader passes up untouched, as the reference's throw would.
-type Res is Type:
-  Res{value: JsonValue, rest: String}
-  RFail{message: String}
+# The parser's state: the input and the index of `current`; the heap (hv,
+# hp slots used of hc) and the tables (tb, tp of tc); the value just read.
+# Or a ParseException's message, which every reader passes up untouched, as
+# the reference's throw would.
+type P is Type:
+  P{tx: Array<U32>, i: U32, hv: Array<JsonValue>, hp: U32, hc: U32, tb: Array<U32>, tp: U32, tc: U32, v: JsonValue}
+  PFail{message: String}
 
-# A captured run of characters (the reference's startCapture .. endCapture),
-# its length, and the rest of the input; or a ParseException's message.
-type Cap is Data:
-  Cap{text: String, len: U32, rest: String}
-  CapFail{message: String}
+def fail(p: P, m: String) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      PFail{m}
+    case PFail{m0}:
+      PFail{m0}
 
-# the members of an array being read: values in order, their count, the rest
-type Elems is Type:
-  Elems{values: List<&1, JsonValue>, size: U32, rest: String}
-  EFail{message: String}
+def seek(p: P, +i: U32) -> P:
+  match p:
+    case P{tx, _, hv, hp, hc, tb, tp, tc, v}:
+      P{tx, i, hv, hp, hc, tb, tp, tc, v}
+    case PFail{m}:
+      PFail{m}
 
-# the members of an object being read, with its HashIndexTable
-type Members is Type:
-  Members{names: List<&1, String>, values: List<&1, JsonValue>, size: U32, table: Array<U32>, rest: String}
-  MFail{message: String}
+# the value just read is v, the index now i
+def ret(p: P, +i: U32, v: JsonValue) -> P:
+  match p:
+    case P{tx, _, hv, hp, hc, tb, tp, tc, _}:
+      P{tx, i, hv, hp, hc, tb, tp, tc, v}
+    case PFail{m}:
+      PFail{m}
 
-def cap.cons(c: Char, r: Cap) -> Cap:
-  match r:
-    case Cap{text, len, rest}:
-      Cap{SCon{c, text}, U32.inc(len), rest}
-    case CapFail{m}:
-      CapFail{m}
+# The heap
+# --------
 
-def cap.end(s: String) -> Cap:
-  Cap{"", 0, s}
+# twice the slots: a copy of a and as many empty ones after it
+def grow(a: Array<JsonValue>, +cap: U32) -> Array<JsonValue>:
+  ANode{a, Array.new(JsonValue, W.depth_for(cap), JNull{})}
 
-# skipWhiteSpace
-def skip_ws(s: String) -> String:
-  match s:
-    case SCon{' ', t}:
-      skip_ws(t)
-    case SCon{'\t', t}:
-      skip_ws(t)
-    case SCon{'\n', t}:
-      skip_ws(t)
-    case SCon{'\r', t}:
-      skip_ws(t)
-    case s:
-      s
+def growu(a: Array<U32>, +cap: U32) -> Array<U32>:
+  ANode{a, Array.new(U32, W.depth_for(cap), 0)}
+
+# the heap with room for need slots
+def room(n: Nat, hv: Array<JsonValue>, +hc: U32, +need: U32, ok: Bool) -> Array<JsonValue> & U32:
+  match n ok:
+    case _ True{}:
+      (hv, hc)
+    case 0n False{}:
+      (hv, hc)
+    case 1n+q False{}:
+      room(q, grow(hv, hc), (hc * 2 : U32), need, U32.is_le(need, (hc * 2 : U32)))
+
+def roomu(n: Nat, tb: Array<U32>, +tc: U32, +need: U32, ok: Bool) -> Array<U32> & U32:
+  match n ok:
+    case _ True{}:
+      (tb, tc)
+    case 0n False{}:
+      (tb, tc)
+    case 1n+q False{}:
+      roomu(q, growu(tb, tc), (tc * 2 : U32), need, U32.is_le(need, (tc * 2 : U32)))
+
+def copy.put(+j: U32, r: Array<JsonValue> & JsonValue) -> Array<JsonValue>:
+  (hv, x) = r
+  Array.set(JsonValue, hv, j, x)
+
+# the n slots from s to j (Vector's storage.slice())
+def copy(n: Nat, +s: U32, +j: U32, hv: Array<JsonValue>) -> Array<JsonValue>:
+  match n:
+    case 0n:
+      hv
+    case 1n+q:
+      copy(q, (s + 1 : U32), (j + 1 : U32), copy.put(j, Array.get(JsonValue, hv, s)))
+
+# a Vector's storage after it makes room for one more: the run (start,
+# capacity), new when it had none (INITIAL_SIZE, 10) or was full (twice as
+# long, the old one copied in)
+type VR is Type:
+  VR{p: P, at: U32, cap: U32}
+
+def vec.alloc(tx: Array<U32>, +i: U32, +hp: U32, tb: Array<U32>, +tp: U32, +tc: U32, v: JsonValue, +at: U32, +size: U32, +cap: U32, r: Array<JsonValue> & U32) -> VR:
+  (hv, +hc) = r
+  VR{P{tx, i, copy(U32.to_nat(size), at, hp, hv), (hp + cap : U32), hc, tb, tp, tc, v}, hp, cap}
+
+def vec.new(+at: U32, +size: U32, +cap: U32, p: P) -> VR:
+  match p:
+    case P{tx, i, hv, +hp, +hc, tb, tp, tc, v}:
+      vec.alloc(tx, i, hp, tb, tp, tc, v, at, size, cap, room(32n, hv, hc, (hp + cap : U32), U32.is_le((hp + cap : U32), hc)))
+    case PFail{m}:
+      VR{PFail{m}, at, cap}
+
+def vec.room.go(empty: Bool, full: Bool, p: P, +at: U32, +cap: U32, +size: U32) -> VR:
+  match empty full:
+    case True{} _:
+      vec.new(at, 0, 10, p)
+    case False{} True{}:
+      vec.new(at, size, (cap * 2 : U32), p)
+    case False{} False{}:
+      VR{p, at, cap}
+
+# room for one more in the Vector (at, cap) of size elements
+def vec.room(p: P, +at: U32, +cap: U32, +size: U32) -> VR:
+  vec.room.go(U32.is_zero(cap), U32.is_ge(size, cap), p, at, cap, size)
+
+# the heap's slot j is x
+def put(p: P, +j: U32, x: JsonValue) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      P{tx, i, Array.set(JsonValue, hv, j, x), hp, hc, tb, tp, tc, v}
+    case PFail{m}:
+      PFail{m}
 
 # HashIndexTable
 # --------------
@@ -87,170 +156,293 @@ def skip_ws(s: String) -> String:
 def hash_slot(+len: U32) -> U32:
   U32.and(U32.mul(len, 1402589), 31)
 
+def zero(n: Nat, +j: U32, tb: Array<U32>) -> Array<U32>:
+  match n:
+    case 0n:
+      tb
+    case 1n+q:
+      zero(q, (j + 1 : U32), Array.set(U32, tb, j, 0))
+
+# the table just made (new Array(32).fill(0)): its 32 slots from t
+type PT is Type:
+  PT{p: P, t: U32}
+
+def table.at(tx: Array<U32>, +i: U32, hv: Array<JsonValue>, +hp: U32, +hc: U32, +tp: U32, v: JsonValue, r: Array<U32> & U32) -> PT:
+  (tb, +tc) = r
+  PT{P{tx, i, hv, hp, hc, zero(32n, tp, tb), (tp + 32 : U32), tc, v}, tp}
+
+def table.new(p: P) -> PT:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, +tp, +tc, v}:
+      table.at(tx, i, hv, hp, hc, tp, v, roomu(32n, tb, tc, (tp + 32 : U32), U32.is_le((tp + 32 : U32), tc)))
+    case PFail{m}:
+      PT{PFail{m}, 0}
+
 # add(name, index): index + 1, or 0 (empty) past 254
-def table.add(table: Array<U32>, +len: U32, +index: U32) -> Array<U32>:
-  table[hash_slot(len)] <- Bool.pick(U32, U32.is_lt(index, 255), U32.and(U32.inc(index), 255), 0)
+def table.add(p: P, +t: U32, +len: U32, +index: U32) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      P{tx, i, hv, hp, hc, Array.set(U32, tb, (t + hash_slot(len) : U32), Bool.pick(U32, U32.is_lt(index, 255), U32.and(U32.inc(index), 255), 0)), tp, tc, v}
+    case PFail{m}:
+      PFail{m}
 
-# Strings
-# -------
+# Bytes
+# -----
 
-# readStringInternal, after the opening quote: the characters up to the
-# closing quote, escapes resolved (readEscape)
-def read_chars(s: String) -> Cap:
-  match s:
-    case SCon{'"', t}:
-      Cap{"", 0, t}
-    case SCon{'\\', SCon{'"', t}}:
-      cap.cons('"', read_chars(t))
-    case SCon{'\\', SCon{'/', t}}:
-      cap.cons('/', read_chars(t))
-    case SCon{'\\', SCon{'\\', t}}:
-      cap.cons('\\', read_chars(t))
-    case SCon{'\\', SCon{'b', t}}:
-      cap.cons(Chr{8}, read_chars(t))
-    case SCon{'\\', SCon{'f', t}}:
-      cap.cons(Chr{12}, read_chars(t))
-    case SCon{'\\', SCon{'n', t}}:
-      cap.cons('\n', read_chars(t))
-    case SCon{'\\', SCon{'r', t}}:
-      cap.cons('\r', read_chars(t))
-    case SCon{'\\', SCon{'t', t}}:
-      cap.cons('\t', read_chars(t))
-    case SCon{'\\', t}:
-      CapFail{"Expected valid escape sequence"}
-    case SCon{c, t}:
-      cap.cons(c, read_chars(t))
-    case SNil{}:
-      CapFail{"Unexpected end of input"}
+# the input from i, past white space: (input, i, its byte)
+type TI is Type:
+  TI{tx: Array<U32>, i: U32, c: U32}
 
-# Numbers
-# -------
-# readNumber's capture, one def per stage; `k` is the stage after a run of
-# digits
+@unsafe def ws.on(+c: U32, tx: Array<U32>, +i: U32) -> TI:
+  match c:
+    case 32:
+      ws.go((i + 1 : U32), W.byte_at(tx, (i + 1 : U32)))
+    case 9:
+      ws.go((i + 1 : U32), W.byte_at(tx, (i + 1 : U32)))
+    case 10:
+      ws.go((i + 1 : U32), W.byte_at(tx, (i + 1 : U32)))
+    case 13:
+      ws.go((i + 1 : U32), W.byte_at(tx, (i + 1 : U32)))
+    case _:
+      TI{tx, i, c}
 
-# while (readDigit())
-def digits(~k: String -> Cap, s: String) -> Cap:
-  match s:
-    case SCon{'0', t}:
-      cap.cons('0', digits(~k, t))
-    case SCon{'1', t}:
-      cap.cons('1', digits(~k, t))
-    case SCon{'2', t}:
-      cap.cons('2', digits(~k, t))
-    case SCon{'3', t}:
-      cap.cons('3', digits(~k, t))
-    case SCon{'4', t}:
-      cap.cons('4', digits(~k, t))
-    case SCon{'5', t}:
-      cap.cons('5', digits(~k, t))
-    case SCon{'6', t}:
-      cap.cons('6', digits(~k, t))
-    case SCon{'7', t}:
-      cap.cons('7', digits(~k, t))
-    case SCon{'8', t}:
-      cap.cons('8', digits(~k, t))
-    case SCon{'9', t}:
-      cap.cons('9', digits(~k, t))
-    case s:
-      k(s)
+@unsafe def ws.go(+i: U32, r: Array<U32> & U32) -> TI:
+  (tx, +c) = r
+  ws.on(c, tx, i)
 
-# if (!readDigit()) throw expected('digit'); while (readDigit())
-def digit1(~k: String -> Cap, s: String) -> Cap:
-  match s:
-    case SCon{'0', t}:
-      cap.cons('0', digits(~k, t))
-    case SCon{'1', t}:
-      cap.cons('1', digits(~k, t))
-    case SCon{'2', t}:
-      cap.cons('2', digits(~k, t))
-    case SCon{'3', t}:
-      cap.cons('3', digits(~k, t))
-    case SCon{'4', t}:
-      cap.cons('4', digits(~k, t))
-    case SCon{'5', t}:
-      cap.cons('5', digits(~k, t))
-    case SCon{'6', t}:
-      cap.cons('6', digits(~k, t))
-    case SCon{'7', t}:
-      cap.cons('7', digits(~k, t))
-    case SCon{'8', t}:
-      cap.cons('8', digits(~k, t))
-    case SCon{'9', t}:
-      cap.cons('9', digits(~k, t))
-    case SNil{}:
-      CapFail{"Unexpected end of input"}
-    case s:
-      CapFail{"Expected digit"}
+# skipWhiteSpace, then `current`: the state and the index and byte of current
+type PC is Type:
+  PC{p: P, i: U32, c: U32}
 
-# readExponent, after the e: an optional sign, then digits
-def num.sign(s: String) -> Cap:
-  match s:
-    case SCon{'+', t}:
-      cap.cons('+', digit1(~cap.end, t))
-    case SCon{'-', t}:
-      cap.cons('-', digit1(~cap.end, t))
-    case s:
-      digit1(~cap.end, s)
+def next.at(hv: Array<JsonValue>, +hp: U32, +hc: U32, tb: Array<U32>, +tp: U32, +tc: U32, v: JsonValue, t: TI) -> PC:
+  TI{tx, +i, +c} = t
+  PC{P{tx, i, hv, hp, hc, tb, tp, tc, v}, i, c}
+
+@unsafe def next(p: P) -> PC:
+  match p:
+    case P{tx, +i, hv, hp, hc, tb, tp, tc, v}:
+      next.at(hv, hp, hc, tb, tp, tc, v, ws.go(i, W.byte_at(tx, i)))
+    case PFail{m}:
+      PC{PFail{m}, 0, 0}
+
+def is_digit(+c: U32) -> Bool:
+  U32.is_lt((c - 48 : U32), 10)
+
+# Strings and numbers
+# -------------------
+# a capture: the input, the index past it, the captured length (the text is
+# the input's from its start: substring)
+
+type SR is Type:
+  SR{tx: Array<U32>, i: U32, len: U32}
+  SF{message: String}
+
+def end(+c: U32, m: String) -> SR:
+  match c:
+    case 0:
+      SF{"Unexpected end of input"}
+    case _:
+      SF{m}
+
+# readEscape: one of the eight, read past (the document has none; the
+# reference builds the unescaped string in captureBuffer, here the capture
+# keeps the escape as written)
+@unsafe def esc.on(+c: U32, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match c:
+    case 34:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 47:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 92:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 98:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 102:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 110:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 114:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 116:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case _:
+      end(c, "Expected valid escape sequence")
+
+@unsafe def esc(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  esc.on(c, tx, s, j)
+
+@unsafe def str.on(+c: U32, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match c:
+    case 34:
+      SR{tx, (j + 1 : U32), (j - s : U32)}
+    case 92:
+      esc(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 0:
+      SF{"Unexpected end of input"}
+    case _:
+      str.go(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+
+# readStringInternal, after the opening quote at s - 1
+@unsafe def str.go(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  str.on(c, tx, s, j)
+
+# readNumber, one def per stage: the sign, the first digit (a 0 stands
+# alone), the integer's digits, the fraction, the exponent
+
+@unsafe def num.ed.d(digit: Bool, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match digit:
+    case True{}:
+      num.ed(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case False{}:
+      SR{tx, j, (j - s : U32)}
+
+@unsafe def num.ed(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.ed.d(is_digit(c), tx, s, j)
+
+# a digit required, then the run (`next` the run's def)
+@unsafe def num.d1(digit: Bool, +next: U32, tx: Array<U32>, +s: U32, +j: U32, +c: U32) -> SR:
+  match digit next:
+    case False{} _:
+      end(c, "Expected digit")
+    case True{} 0:
+      num.int(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case True{} 1:
+      num.fd(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case True{} _:
+      num.ed(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+
+@unsafe def num.esign.on(+c: U32, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match c:
+    case 43:
+      num.ed1(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 45:
+      num.ed1(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case _:
+      num.d1(is_digit(c), 2, tx, s, j, c)
+
+@unsafe def num.ed1(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.d1(is_digit(c), 2, tx, s, j, c)
+
+@unsafe def num.esign(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.esign.on(c, tx, s, j)
 
 # readExponent
-def num.exp(s: String) -> Cap:
-  match s:
-    case SCon{'e', t}:
-      cap.cons('e', num.sign(t))
-    case SCon{'E', t}:
-      cap.cons('E', num.sign(t))
-    case s:
-      cap.end(s)
+@unsafe def num.exp.on(+c: U32, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match c:
+    case 101:
+      num.esign(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case 69:
+      num.esign(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case _:
+      SR{tx, j, (j - s : U32)}
+
+@unsafe def num.fd.d(digit: Bool, tx: Array<U32>, +s: U32, +j: U32, +c: U32) -> SR:
+  match digit:
+    case True{}:
+      num.fd(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case False{}:
+      num.exp.on(c, tx, s, j)
+
+@unsafe def num.fd(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.fd.d(is_digit(c), tx, s, j, c)
 
 # readFraction, then readExponent
-def num.frac(s: String) -> Cap:
-  match s:
-    case SCon{'.', t}:
-      cap.cons('.', digit1(~num.exp, t))
-    case s:
-      num.exp(s)
+@unsafe def num.frac.on(+c: U32, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match c:
+    case 46:
+      num.fd1(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case _:
+      num.exp.on(c, tx, s, j)
 
-# the first digit: a 0 stands alone, any other digit starts a run
-def num.first(s: String, msg: String) -> Cap:
-  match s:
-    case SCon{'0', t}:
-      cap.cons('0', num.frac(t))
-    case SCon{'1', t}:
-      cap.cons('1', digits(~num.frac, t))
-    case SCon{'2', t}:
-      cap.cons('2', digits(~num.frac, t))
-    case SCon{'3', t}:
-      cap.cons('3', digits(~num.frac, t))
-    case SCon{'4', t}:
-      cap.cons('4', digits(~num.frac, t))
-    case SCon{'5', t}:
-      cap.cons('5', digits(~num.frac, t))
-    case SCon{'6', t}:
-      cap.cons('6', digits(~num.frac, t))
-    case SCon{'7', t}:
-      cap.cons('7', digits(~num.frac, t))
-    case SCon{'8', t}:
-      cap.cons('8', digits(~num.frac, t))
-    case SCon{'9', t}:
-      cap.cons('9', digits(~num.frac, t))
-    case SNil{}:
-      CapFail{"Unexpected end of input"}
-    case s:
-      CapFail{msg}
+@unsafe def num.fd1(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.d1(is_digit(c), 1, tx, s, j, c)
 
-def num.wrap(r: Cap) -> Res:
+@unsafe def num.int.d(digit: Bool, tx: Array<U32>, +s: U32, +j: U32, +c: U32) -> SR:
+  match digit:
+    case True{}:
+      num.int(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case False{}:
+      num.frac.on(c, tx, s, j)
+
+# while (readDigit())
+@unsafe def num.int(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.int.d(is_digit(c), tx, s, j, c)
+
+@unsafe def num.first.on(+c: U32, tx: Array<U32>, +s: U32, +j: U32) -> SR:
+  match c:
+    case 48:
+      num.zero(s, (j + 1 : U32), W.byte_at(tx, (j + 1 : U32)))
+    case _:
+      num.d1(is_digit(c), 0, tx, s, j, c)
+
+@unsafe def num.zero(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.frac.on(c, tx, s, j)
+
+@unsafe def num.first(+s: U32, +j: U32, r: Array<U32> & U32) -> SR:
+  (tx, +c) = r
+  num.first.on(c, tx, s, j)
+
+# readNumber from s: readChar('-'), then the first digit
+@unsafe def num.minus.on(+c: U32, tx: Array<U32>, +s: U32) -> SR:
+  match c:
+    case 45:
+      num.first(s, (s + 1 : U32), W.byte_at(tx, (s + 1 : U32)))
+    case _:
+      num.first.on(c, tx, s, s)
+
+# the captured text from s becomes v (a JsonString when str, else a
+# JsonNumber), read on from past it
+def cap.back(hv: Array<JsonValue>, +hp: U32, +hc: U32, tb: Array<U32>, +tp: U32, +tc: U32, +s: U32, str: Bool, r: SR) -> P:
   match r:
-    case Cap{text, len, rest}:
-      Res{JNumber{text}, rest}
-    case CapFail{m}:
-      RFail{m}
+    case SR{tx, +i, +n}:
+      P{tx, i, hv, hp, hc, tb, tp, tc, Bool.pick(JsonValue, str, JString{s, n}, JNumber{s, n})}
+    case SF{m}:
+      PFail{m}
 
-def str.wrap(r: Cap) -> Res:
-  match r:
-    case Cap{text, len, rest}:
-      Res{JString{text}, rest}
-    case CapFail{m}:
-      RFail{m}
+# readString, after the opening quote: a JsonString from s
+@unsafe def string(p: P, +s: U32) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      cap.back(hv, hp, hc, tb, tp, tc, s, True{}, str.go(s, s, W.byte_at(tx, s)))
+    case PFail{m}:
+      PFail{m}
+
+# readNumber, from s
+@unsafe def number(p: P, +s: U32, +c: U32) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      cap.back(hv, hp, hc, tb, tp, tc, s, False{}, num.minus.on(c, tx, s))
+    case PFail{m}:
+      PFail{m}
+
+# readNull, readTrue, readFalse: the four bytes from off are w, then v
+# from i + n
+def lit.ok(p: P, +i: U32, v: JsonValue, ok: Bool, m: String) -> P:
+  match ok:
+    case True{}:
+      ret(p, i, v)
+    case False{}:
+      fail(p, m)
+
+def lit.got(hv: Array<JsonValue>, +hp: U32, +hc: U32, tb: Array<U32>, +tp: U32, +tc: U32, +i: U32, +w: U32, +n: U32, v: JsonValue, m: String, r: Array<U32> & U32) -> P:
+  (tx, +x) = r
+  lit.ok(P{tx, i, hv, hp, hc, tb, tp, tc, JNull{}}, (i + n : U32), v, U32.is_eq(x, w), m)
+
+def lit(p: P, +i: U32, +off: U32, +w: U32, +n: U32, v: JsonValue, m: String) -> P:
+  match p:
+    case P{tx, i0, hv, hp, hc, tb, tp, tc, v0}:
+      lit.got(hv, hp, hc, tb, tp, tc, i, w, n, v, m, W.le32_at(tx, (i + off : U32)))
+    case PFail{m0}:
+      PFail{m0}
 
 # The recursive descent
 # ---------------------
@@ -258,164 +450,161 @@ def str.wrap(r: Cap) -> Res:
 # input, which is not a structural part of their argument: @unsafe, as the
 # reference's recursion is unbounded.
 
-# readValue
-@unsafe def read_value(s: String) -> Res:
-  match s:
-    case SCon{'n', SCon{'u', SCon{'l', SCon{'l', t}}}}:
-      Res{JNull{}, t}
-    case SCon{'t', SCon{'r', SCon{'u', SCon{'e', t}}}}:
-      Res{JTrue{}, t}
-    case SCon{'f', SCon{'a', SCon{'l', SCon{'s', SCon{'e', t}}}}}:
-      Res{JFalse{}, t}
-    case SCon{'n', t}:
-      RFail{"Expected literal null"}
-    case SCon{'t', t}:
-      RFail{"Expected literal true"}
-    case SCon{'f', t}:
-      RFail{"Expected literal false"}
-    case SCon{'"', t}:
-      str.wrap(read_chars(t))
-    case SCon{'[', t}:
-      read_array(skip_ws(t))
-    case SCon{'{', t}:
-      read_object(skip_ws(t))
-    case SCon{'-', t}:
-      num.wrap(cap.cons('-', num.first(t, "Expected digit")))
-    case SNil{}:
-      RFail{"Unexpected end of input"}
-    case s:
-      num.wrap(num.first(s, "Expected value"))
+@unsafe def value.other(p: P, +i: U32, +c: U32, digit: Bool) -> P:
+  match digit:
+    case True{}:
+      number(p, i, c)
+    case False{}:
+      value.bad(p, c)
 
-# readArray, after the [ and white space
-@unsafe def read_array(s: String) -> Res:
-  match s:
-    case SCon{']', t}:
-      Res{JArray{[], 0}, t}
-    case s:
-      arr.close(arr.elems(s, 0))
+def value.bad(p: P, +c: U32) -> P:
+  match c:
+    case 0:
+      fail(p, "Unexpected end of input")
+    case _:
+      fail(p, "Expected value")
 
-# readArray's do .. while (readChar(',')): one value, then a comma and more
-@unsafe def arr.elems(s: String, +n: U32) -> Elems:
-  arr.elem(n, read_value(skip_ws(s)))
+# readValue, at current
+@unsafe def value.at(n: PC) -> P:
+  match n:
+    case PC{p, +i, 110}:
+      lit(p, i, 0, 1819047278, 4, JNull{}, "Expected literal null")
+    case PC{p, +i, 116}:
+      lit(p, i, 0, 1702195828, 4, JTrue{}, "Expected literal true")
+    case PC{p, +i, 102}:
+      lit(p, i, 1, 1702063201, 5, JFalse{}, "Expected literal false")
+    case PC{p, +i, 34}:
+      string(p, (i + 1 : U32))
+    case PC{p, +i, 91}:
+      array(p, (i + 1 : U32))
+    case PC{p, +i, 123}:
+      object(p, (i + 1 : U32))
+    case PC{p, +i, 45}:
+      number(p, i, 45)
+    case PC{p, +i, +c}:
+      value.other(p, i, c, is_digit(c))
 
-@unsafe def arr.elem(+n: U32, r: Res) -> Elems:
-  match r:
-    case Res{v, rest}:
-      arr.next(v, n, skip_ws(rest))
-    case RFail{m}:
-      EFail{m}
+@unsafe def value(p: P) -> P:
+  value.at(next(p))
 
-@unsafe def arr.next(v: JsonValue, +n: U32, s: String) -> Elems:
-  match s:
-    case SCon{',', t}:
-      arr.cons(v, arr.elems(t, U32.inc(n)))
-    case s:
-      Elems{[v], U32.inc(n), s}
+# readArray: the values Vector (at, cap) of size, after each value, a comma
+# and more or the ]
 
-def arr.cons(v: JsonValue, r: Elems) -> Elems:
-  match r:
-    case Elems{vs, k, rest}:
-      Elems{v <> vs, k, rest}
-    case EFail{m}:
-      EFail{m}
+@unsafe def array.sep(+at: U32, +cap: U32, +size: U32, n: PC) -> P:
+  match n:
+    case PC{p, +i, 44}:
+      array.add(at, cap, size, value(seek(p, (i + 1 : U32))))
+    case PC{p, +i, 93}:
+      ret(p, (i + 1 : U32), JArray{at, cap, size})
+    case PC{p, i, 0}:
+      fail(p, "Unexpected end of input")
+    case PC{p, i, c}:
+      fail(p, "Expected ',' or ']'")
 
-# if (!readChar(']')) throw expected("',' or ']'")
-def arr.close(r: Elems) -> Res:
-  match r:
-    case Elems{vs, k, SCon{']', t}}:
-      Res{JArray{vs, k}, t}
-    case Elems{vs, k, SNil{}}:
-      RFail{"Unexpected end of input"}
-    case Elems{vs, k, t}:
-      RFail{"Expected ',' or ']'"}
-    case EFail{m}:
-      RFail{m}
+@unsafe def array.put(+size: U32, v: JsonValue, r: VR) -> P:
+  VR{p, +at, +cap} = r
+  array.sep(at, cap, (size + 1 : U32), next(put(p, (at + size : U32), v)))
 
-# readObject, after the { and white space
-@unsafe def read_object(s: String) -> Res:
-  match s:
-    case SCon{'}', t}:
-      Res{JObject{[], [], 0, [0 : U32*32n]}, t}
-    case s:
-      obj.close(obj.members(s, 0, [0 : U32*32n]))
+# array.add(readValue())
+@unsafe def array.add(+at: U32, +cap: U32, +size: U32, p: P) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      array.put(size, v, vec.room(P{tx, i, hv, hp, hc, tb, tp, tc, JNull{}}, at, cap, size))
+    case PFail{m}:
+      PFail{m}
 
-# readObject's do .. while (readChar(',')): readName, ':', readValue, then
-# object.add(name, value), then a comma and more
-@unsafe def obj.members(s: String, +n: U32, table: Array<U32>) -> Members:
-  match s:
-    case SCon{'"', t}:
-      obj.name(n, table, read_chars(t))
-    case SNil{}:
-      MFail{"Unexpected end of input"}
-    case s:
-      MFail{"Expected name"}
+@unsafe def array.open(n: PC) -> P:
+  match n:
+    case PC{p, +i, 93}:
+      ret(p, (i + 1 : U32), JArray{0, 0, 0})
+    case PC{p, i, c}:
+      array.add(0, 0, 0, value(p))
 
-@unsafe def obj.name(+n: U32, table: Array<U32>, r: Cap) -> Members:
-  match r:
-    case Cap{name, len, rest}:
-      obj.colon(name, len, n, table, skip_ws(rest))
-    case CapFail{m}:
-      MFail{m}
+@unsafe def array(p: P, +i: U32) -> P:
+  array.open(next(seek(p, i)))
 
-@unsafe def obj.colon(name: String, +len: U32, +n: U32, table: Array<U32>, s: String) -> Members:
-  match s:
-    case SCon{':', t}:
-      obj.value(name, len, n, table, read_value(skip_ws(t)))
-    case SNil{}:
-      MFail{"Unexpected end of input"}
-    case s:
-      MFail{"Expected ':'"}
+# readObject: the names and values Vectors (nat, ncap; vat, vcap) of size,
+# and the table from t
 
-@unsafe def obj.value(name: String, +len: U32, +n: U32, table: Array<U32>, r: Res) -> Members:
-  match r:
-    case Res{v, rest}:
-      obj.next(name, v, n, table.add(table, len, n), skip_ws(rest))
-    case RFail{m}:
-      MFail{m}
+def name.len(v: JsonValue) -> U32:
+  match v:
+    case JString{a, n}:
+      n
+    case v:
+      0
 
-@unsafe def obj.next(name: String, v: JsonValue, +n: U32, table: Array<U32>, s: String) -> Members:
-  match s:
-    case SCon{',', t}:
-      obj.cons(name, v, obj.members(skip_ws(t), U32.inc(n), table))
-    case s:
-      Members{[name], [v], U32.inc(n), table, s}
+@unsafe def object.sep(+t: U32, +nat: U32, +ncap: U32, +vat: U32, +vcap: U32, +size: U32, n: PC) -> P:
+  match n:
+    case PC{p, +i, 44}:
+      object.key(t, nat, ncap, vat, vcap, size, next(seek(p, (i + 1 : U32))))
+    case PC{p, +i, 125}:
+      ret(p, (i + 1 : U32), JObject{nat, ncap, vat, vcap, size, t})
+    case PC{p, i, 0}:
+      fail(p, "Unexpected end of input")
+    case PC{p, i, c}:
+      fail(p, "Expected ',' or '}'")
 
-def obj.cons(name: String, v: JsonValue, r: Members) -> Members:
-  match r:
-    case Members{ns, vs, k, table, rest}:
-      Members{name <> ns, v <> vs, k, table, rest}
-    case MFail{m}:
-      MFail{m}
+@unsafe def object.values(+t: U32, +nat: U32, +ncap: U32, +size: U32, v: JsonValue, r: VR) -> P:
+  VR{p, +vat, +vcap} = r
+  object.sep(t, nat, ncap, vat, vcap, (size + 1 : U32), next(put(p, (vat + size : U32), v)))
 
-# if (!readChar('}')) throw expected("',' or '}'")
-def obj.close(r: Members) -> Res:
-  match r:
-    case Members{ns, vs, k, table, SCon{'}', t}}:
-      Res{JObject{ns, vs, k, table}, t}
-    case Members{ns, vs, k, table, SNil{}}:
-      RFail{"Unexpected end of input"}
-    case Members{ns, vs, k, table, t}:
-      RFail{"Expected ',' or '}'"}
-    case MFail{m}:
-      RFail{m}
+@unsafe def object.names(+t: U32, +vat: U32, +vcap: U32, +size: U32, name: JsonValue, v: JsonValue, r: VR) -> P:
+  VR{p, +nat, +ncap} = r
+  object.values(t, nat, ncap, size, v, vec.room(put(p, (nat + size : U32), name), vat, vcap, size))
+
+# object.add(name, readValue()): table.add(name, names.size()), then
+# names.append(name), values.append(value)
+@unsafe def object.add(+t: U32, +nat: U32, +ncap: U32, +vat: U32, +vcap: U32, +size: U32, +name: JsonValue, p: P) -> P:
+  match p:
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      object.names(t, vat, vcap, size, name, v,
+        vec.room(table.add(P{tx, i, hv, hp, hc, tb, tp, tc, JNull{}}, t, name.len(name), size), nat, ncap, size))
+    case PFail{m}:
+      PFail{m}
+
+@unsafe def object.colon(+t: U32, +nat: U32, +ncap: U32, +vat: U32, +vcap: U32, +size: U32, n: PC) -> P:
+  match n:
+    case PC{P{tx, i0, hv, hp, hc, tb, tp, tc, name}, +i, 58}:
+      object.add(t, nat, ncap, vat, vcap, size, name, value(P{tx, (i + 1 : U32), hv, hp, hc, tb, tp, tc, JNull{}}))
+    case PC{p, i, 0}:
+      fail(p, "Unexpected end of input")
+    case PC{p, i, c}:
+      fail(p, "Expected ':'")
+
+# readName, then ':'
+@unsafe def object.key(+t: U32, +nat: U32, +ncap: U32, +vat: U32, +vcap: U32, +size: U32, n: PC) -> P:
+  match n:
+    case PC{p, +i, 34}:
+      object.colon(t, nat, ncap, vat, vcap, size, next(string(p, (i + 1 : U32))))
+    case PC{p, i, 0}:
+      fail(p, "Unexpected end of input")
+    case PC{p, i, c}:
+      fail(p, "Expected name")
+
+@unsafe def object.open(+t: U32, n: PC) -> P:
+  match n:
+    case PC{p, +i, 125}:
+      ret(p, (i + 1 : U32), JObject{0, 0, 0, 0, 0, t})
+    case n:
+      object.key(t, 0, 0, 0, 0, 0, n)
+
+@unsafe def object.made(r: PT) -> P:
+  PT{p, +t} = r
+  object.open(t, next(p))
+
+@unsafe def object(p: P, +i: U32) -> P:
+  object.made(table.new(seek(p, i)))
 
 # parse: one value between white space, then the end of the text
-def parse.eot(v: JsonValue, s: String) -> Res:
-  match s:
-    case SNil{}:
-      Res{v, SNil{}}
-    case s:
-      RFail{"Unexpected character"}
+def parse.end(n: PC) -> P:
+  match n:
+    case PC{p, i, 0}:
+      p
+    case PC{p, i, c}:
+      fail(p, "Unexpected character")
 
-def parse.end(r: Res) -> Res:
-  match r:
-    case Res{v, rest}:
-      parse.eot(v, skip_ws(rest))
-    case RFail{m}:
-      RFail{m}
-
-@unsafe def parse(s: String) -> Res:
-  parse.end(read_value(skip_ws(s)))
+@unsafe def parse(p: P) -> P:
+  parse.end(next(value(p)))
 
 # Json.verifyResult
 # -----------------
@@ -427,108 +616,126 @@ type Shape is Data:
   KOther{}
   KAbsent{}
 
-def kind(v: JsonValue) -> JsonValue & Shape:
+def kind(v: JsonValue) -> Shape:
   match v:
-    case JObject{ns, vs, k, t}:
-      (JObject{ns, vs, k, t}, KObject{})
-    case JArray{vs, +k}:
-      (JArray{vs, k}, KArray{k})
+    case JObject{a, b, c, d, e, f}:
+      KObject{}
+    case JArray{a, b, +n}:
+      KArray{n}
     case v:
-      (v, KOther{})
+      KOther{}
 
-def at.cons(h: JsonValue, r: List<&1, JsonValue> & Shape) -> List<&1, JsonValue> & Shape:
-  (t, k) = r
-  (h <> t, k)
+# the arrays the parse used, and an answer
+type G is Type:
+  G{tx: Array<U32>, hv: Array<JsonValue>, tb: Array<U32>, k: Shape}
 
-def at.here(t: List<&1, JsonValue>, r: JsonValue & Shape) -> List<&1, JsonValue> & Shape:
-  (h, k) = r
-  (h <> t, k)
+type TB is Type:
+  TB{tx: Array<U32>, eq: Bool}
 
-# values.at(index), handing the list back
-def at(vs: List<&1, JsonValue>, i: Nat) -> List<&1, JsonValue> & Shape:
-  match vs i:
-    case [] _:
-      ([], KAbsent{})
-    case h <> t 0n:
-      at.here(t, kind(h))
-    case h <> t 1n+p:
-      at.cons(h, at(t, p))
+@unsafe def same.b(t: String, +a: U32, +c: U32, r: Array<U32> & U32) -> TB:
+  (tx, +b) = r
+  same.go(t, (a + 1 : U32), U32.is_eq(b, c), tx)
 
-def name.cons(h: String, r: List<&1, String> & Bool) -> List<&1, String> & Bool:
-  (t, b) = r
-  (h <> t, b)
+# whether the bytes from a are the string's
+def same.go(s: String, +a: U32, eq: Bool, tx: Array<U32>) -> TB:
+  match s eq:
+    case _ False{}:
+      TB{tx, False{}}
+    case SNil{} True{}:
+      TB{tx, True{}}
+    case SCon{Chr{c}, t} True{}:
+      same.b(t, a, c, W.byte_at(tx, a))
 
-# name === names.at(index), handing the list back
-def name.is(ns: List<&1, String>, i: Nat, +name: String) -> List<&1, String> & Bool:
-  match ns i:
-    case [] _:
-      ([], False{})
-    case +h <> t 0n:
-      (h <> t, String.eq(h, name))
-    case h <> t 1n+p:
-      name.cons(h, name.is(t, p, name))
+def get.val(hv: Array<JsonValue>, tb: Array<U32>, k: Shape, r: TB) -> G:
+  TB{tx, eq} = r
+  G{tx, hv, tb, Bool.pick(Shape, eq, k, KAbsent{})}
 
-type Got is Type:
-  Got{names: List<&1, String>, values: List<&1, JsonValue>, table: Array<U32>, kind: Shape}
+@unsafe def get.name(tx: Array<U32>, tb: Array<U32>, +name: String, +vat: U32, +index: U32, r: Array<JsonValue> & JsonValue) -> G:
+  (hv, n) = r
+  match n:
+    case JString{+a, +len}:
+      get.of(tx, tb, name, a, len, U32.is_eq(len, U32.from_nat(String.length(name))), Array.get(JsonValue, hv, (vat + index : U32)))
+    case n:
+      G{tx, hv, tb, KAbsent{}}
 
-def get.fin(ns: List<&1, String>, table: Array<U32>, r: List<&1, JsonValue> & Shape) -> Got:
-  (vs, k) = r
-  Got{ns, vs, table, k}
+def get.of(tx: Array<U32>, tb: Array<U32>, +name: String, +a: U32, +len: U32, eq: Bool, r: Array<JsonValue> & JsonValue) -> G:
+  (hv, v) = r
+  get.val(hv, tb, kind(v), same.go(name, a, eq, tx))
 
-def get.value(vs: List<&1, JsonValue>, table: Array<U32>, i: Nat, r: List<&1, String> & Bool) -> Got:
-  match r:
-    case (ns, True{}):
-      get.fin(ns, table, at(vs, i))
-    case (ns, False{}):
-      Got{ns, vs, table, KAbsent{}}
+@unsafe def get.slot(tx: Array<U32>, hv: Array<JsonValue>, +name: String, +nat: U32, +vat: U32, +size: U32, r: Array<U32> & U32) -> G:
+  (tb, +e) = r
+  get.found(U32.is_zero(U32.and(e, 255)) || U32.is_ge(U32.sub(U32.and(e, 255), 1), size), tx, hv, tb, name, nat, vat, U32.sub(U32.and(e, 255), 1))
 
-def get.found(ns: List<&1, String>, vs: List<&1, JsonValue>, table: Array<U32>, +name: String, +i: Nat, absent: Bool) -> Got:
+def get.found(absent: Bool, tx: Array<U32>, hv: Array<JsonValue>, tb: Array<U32>, +name: String, +nat: U32, +vat: U32, +index: U32) -> G:
   match absent:
     case True{}:
-      Got{ns, vs, table, KAbsent{}}
+      G{tx, hv, tb, KAbsent{}}
     case False{}:
-      get.value(vs, table, i, name.is(ns, i, name))
-
-def get.slot(ns: List<&1, String>, vs: List<&1, JsonValue>, +name: String, r: Array<U32> & U32) -> Got:
-  (table, +e) = r
-  +i = U32.to_nat(U32.sub(U32.and(e, 255), 1))
-  get.found(ns, vs, table, name, i, U32.is_zero(U32.and(e, 255)))
+      get.name(tx, tb, name, vat, index, Array.get(JsonValue, hv, (nat + index : U32)))
 
 # JsonObject.get(name), through indexOf and the HashIndexTable; the
 # reference throws 'not implemented' where this answers KAbsent
-def get(ns: List<&1, String>, vs: List<&1, JsonValue>, table: Array<U32>, +name: String) -> Got:
-  get.slot(ns, vs, name, table[hash_slot(U32.from_nat(String.length(name)))])
+def get(tx: Array<U32>, hv: Array<JsonValue>, tb: Array<U32>, +name: String, +nat: U32, +vat: U32, +size: U32, +t: U32) -> G:
+  get.slot(tx, hv, name, nat, vat, size, Array.get(U32, tb, (t + hash_slot(U32.from_nat(String.length(name))) : U32)))
 
-def verify.ops(g: Got) -> Bool:
-  match g:
-    case Got{ns, vs, table, KArray{+n}}:
-      U32.is_eq(n, 156)
-    case Got{ns, vs, table, k}:
-      False{}
+# the arrays back for the next parse, and whether the result verified
+type V is Type:
+  V{tx: Array<U32>, hv: Array<JsonValue>, hc: U32, tb: Array<U32>, tc: U32, ok: Bool}
 
-def verify.head(g: Got) -> Bool:
-  match g:
-    case Got{ns, vs, table, KObject{}}:
-      verify.ops(get(ns, vs, table, "operations"))
-    case Got{ns, vs, table, k}:
-      False{}
+def verify.ops(+hc: U32, +tc: U32, g: G) -> V:
+  G{tx, hv, tb, k} = g
+  match k:
+    case KArray{+n}:
+      V{tx, hv, hc, tb, tc, U32.is_eq(n, 156)}
+    case k:
+      V{tx, hv, hc, tb, tc, False{}}
 
-def verify(r: Res) -> Bool:
-  match r:
-    case Res{JObject{ns, vs, k, table}, rest}:
-      verify.head(get(ns, vs, table, "head"))
-    case r:
-      False{}
+def verify.head(+hc: U32, +tc: U32, +nat: U32, +vat: U32, +size: U32, +t: U32, g: G) -> V:
+  G{tx, hv, tb, k} = g
+  match k:
+    case KObject{}:
+      verify.ops(hc, tc, get(tx, hv, tb, "operations", nat, vat, size, t))
+    case k:
+      V{tx, hv, hc, tb, tc, False{}}
 
-def run(n: Nat, +doc: String, ok: Bool) -> Bool:
+@unsafe def verify(p: P) -> V:
+  match p:
+    case P{tx, i, hv, hp, +hc, tb, tp, +tc, JObject{+nat, ncap, +vat, vcap, +size, +t}}:
+      verify.head(hc, tc, nat, vat, size, t, get(tx, hv, tb, "head", nat, vat, size, t))
+    case P{tx, i, hv, hp, hc, tb, tp, tc, v}:
+      V{tx, hv, hc, tb, tc, False{}}
+    case PFail{m}:
+      V{packed(RAP_BENCHMARK_MINIFIED()), Array.new(JsonValue, 10n, JNull{}), 1024, Array.new(U32, 10n, 0), 1024, False{}}
+
+# one parse on an empty heap, then its verification
+@unsafe def bench(r: V) -> V:
+  V{tx, hv, +hc, tb, +tc, ok} = r
+  and(ok, verify(parse(P{tx, 0, hv, 0, hc, tb, 0, tc, JNull{}})))
+
+def and(ok: Bool, r: V) -> V:
+  V{tx, hv, hc, tb, tc, b} = r
+  V{tx, hv, hc, tb, tc, ok && b}
+
+@unsafe def run(n: Nat, r: V) -> V:
   match n:
     case 0n:
-      ok
+      r
     case 1n+p:
-      run(p, doc, verify(parse(doc)) && ok)
+      run(p, bench(r))
 
-def report(ok: Bool) -> String:
+def report(r: V) -> String:
+  V{tx, hv, hc, tb, tc, ok} = r
   Bool.pick(String, ok, "head is an object, operations an array of 156", "incorrect result")
+
+def packed.of(st: W.Sink) -> Array<U32>:
+  match st:
+    case W.Sink{a, cap, pos}:
+      a
+
+# the document's bytes, packed four to a word (byte-words' layout), with
+# zero words after them
+def packed(s: String) -> Array<U32>:
+  packed.of(W.put_str(s, W.sink_new()))
 
 # The document the reference parses, RAP_BENCHMARK_MINIFIED, as a literal
 def RAP_BENCHMARK_MINIFIED() -> String:
@@ -667,4 +874,4 @@ def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
     n : Nat = Nat.mul(2000n, List.length(&1, String, args))
-    IO.print(report(run(n, RAP_BENCHMARK_MINIFIED(), True{})))
+    IO.print(report(run(n, V{packed(RAP_BENCHMARK_MINIFIED()), Array.new(JsonValue, 10n, JNull{}), 1024, Array.new(U32, 10n, 0), 1024, True{}})))
