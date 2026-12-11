@@ -1,0 +1,1 @@
+$INPUTS/fasta-25000000.txt

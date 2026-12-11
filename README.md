@@ -75,7 +75,7 @@ take their size from `IO.args` (most multiply a base size by its length, which i
 1 with no arguments: the size `expected.txt` holds), so that no compiler
 sees a literal size and folds the work; run them with no arguments (but see input
 files below). They are sized
-to run for 0.5 to 3 s on one M4 thread (`kostya/bf` takes 5 s); each suite's README gives the upstream size
+to run for 0.5 to 3 s on one M4 thread (`kostya/bf` takes 5 s, `clbg/pidigits` 3.5 s at the Benchmarks Game's 10,000 digits); each suite's README gives the upstream size
 next to the one used. The `osprey` ports use fixed sizes and run for a few
 milliseconds, so start-up (about 1 ms, 12M instructions) is a visible part of them.
 
@@ -87,8 +87,9 @@ for its suite's input directory. Before the first such program of a suite,
 ROOT/<suite>`; files already there are kept), and then runs the program with
 those arguments after `-RTS`. The files are not committed (calx's are about
 250 MB). Today `calx/` has them (`csv`, `logs`, `wordcount`, `sort`,
-`hashmap`; see `calx/README.md`), and `kostya/` (`json`'s 57.6 MB document; see
-`kostya/README.md`). By hand:
+`hashmap`; see `calx/README.md`), `kostya/` (`json`'s 57.6 MB document; see
+`kostya/README.md`), and `clbg/` (`reverse-complement` and `regex-redux` read
+fasta's output, 264 MB, written by the C fasta reference; see `clbg/README.md`). By hand:
 
     sh calx/inputs.sh /tmp/calx-in
     ./x +RTS --threads 1 --gpu off -RTS /tmp/calx-in/words.txt   # calx/wordcount
@@ -141,14 +142,13 @@ before drawing conclusions from a ratio to a reference:
   `clbg/fasta`, `reverse-complement`, `mandelbrot`; `clbg/digest.c` computes the same
   from a reference's output. `parallel-ml`, `polybench` and `scimark` print a hash of the
   result where the original prints nothing checkable (SciMark prints Mflops).
-- Inputs are generated in the program, not read: `clbg/k-nucleotide`,
-  `reverse-complement`, `regex-redux` (fasta's generator), `parallel-ml/tokens`,
+- Inputs are generated in the program, not read: `clbg/k-nucleotide`
+  (fasta's generator), `parallel-ml/tokens`,
   `seam-carve` and the graph benchmarks (mpllib's generators, not the files MaPLe's
   harness reads).
 - Some ports run below the upstream size, to stay near a second:
-  `clbg/fannkuch-redux` (11, not 12), `k-nucleotide`, `reverse-complement`,
-  `pidigits` (1,000 digits; its 16-bit-limb bignums reach about 9,800, not 10,000),
-  `n-body` (5M steps).
+  `clbg/fannkuch-redux` (11, not 12), `k-nucleotide`, `regex-redux` (fasta's output
+  at 1,000,000, not 5,000,000), `n-body` (5M steps).
 - `clbg/pidigits` and `regex-redux` bring their own bignum and regex engine, written
   in Bend; the references call GMP and a regex library.
 - `koka-extra`: Koka was not installed; each output was checked against the

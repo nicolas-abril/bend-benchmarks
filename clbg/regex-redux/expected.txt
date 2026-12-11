@@ -1,13 +1,13 @@
-agggtaaa|tttaccct 18
-[cgt]gggtaaa|tttaccc[acg] 63
-a[act]ggtaaa|tttacc[agt]t 211
-ag[act]gtaaa|tttac[agt]ct 145
-agg[act]taaa|ttta[agt]cct 273
-aggg[acg]aaa|ttt[cgt]ccct 77
-agggt[cgt]aa|tt[acg]accct 72
-agggta[cgt]a|t[acg]taccct 79
-agggtaa[cgt]|[acg]ttaccct 110
+agggtaaa|tttaccct 72
+[cgt]gggtaaa|tttaccc[acg] 249
+a[act]ggtaaa|tttacc[agt]t 848
+ag[act]gtaaa|tttac[agt]ct 576
+agg[act]taaa|ttta[agt]cct 1089
+aggg[acg]aaa|ttt[cgt]ccct 306
+agggt[cgt]aa|tt[acg]accct 283
+agggta[cgt]a|t[acg]taccct 322
+agggtaa[cgt]|[acg]ttaccct 436
 
-2541745
-2500000
-1369394
+10166745
+10000000
+5477932

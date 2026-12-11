@@ -12,7 +12,12 @@ programs are multi-threaded, the ones followed here are the plain single-threade
 ones.
 
 Sizes come from the length of `IO.args` (1 with no arguments), so no compiler
-lane sees a literal size and folds the work. Run with no arguments:
+lane sees a literal size and folds the work, except in `reverse-complement` and
+`regex-redux`, which read fasta's output from the file their argument names
+(`args.txt`, `$INPUTS/fasta-N.txt`), as their references read it from stdin;
+`inputs.sh DIR` writes the files with the C fasta reference (`tools/run.py`
+runs it, see the top README's "Input files"). Run the others with no
+arguments:
 
     bun <bend2>/bend2/main.ts clbg/fannkuch-redux/main.bend -o x.c
     cc -std=c11 -O3 -w x.c -o x -lpthread
@@ -205,47 +210,61 @@ n = 1000 the port prints the archive's `1000_out`.
 
 ## reverse-complement
 
-Follows `revcomp.ocaml-2.ocaml` (OCaml, by glacialthinker); `reference/` also
-has `revcomp.gcc-4.gcc` (C, by Bob W).
+Follows `revcomp.gcc-4.gcc` (C, by Bob W); `reference/` also has
+`revcomp.ocaml-2.ocaml` (OCaml, by glacialthinker), which the first port
+followed.
 
-Reads fasta's output one sequence at a time, its lines into a list (the last
-line first); then writes the header and walks the list, each line from its
-last letter to its first, writing each letter's upper-case complement (from
-a 256-entry table: A-T, C-G, M-K, R-Y, V-B, H-D, and the rest to
-themselves) into a line buffer of 60, which goes out with a newline in front
-when full.
+Reads fasta's output and, for each sequence, writes its header and then the
+sequence reversed, each letter replaced by its upper-case complement (from
+the C's 256-entry table: A-T, C-G, M-K, R-Y, V-B, H-D, either case; every
+other byte, the newline among them, to 0, which is dropped), in lines of 60.
 
-Size: the input is fasta's output at n = 5,000,000 (50,833,411 bytes); the
-output is as long. The Benchmarks Game reads fasta's output at 25,000,000; at
-5,000,000 the port's largest sequence already takes 400 MB as cons-list
-strings. Prints `bytes 50833411` and `fnv1a 2124125449`. Bend, one thread:
-0.56 s (peak 408 MB); the OCaml reference (`ocamlopt`, reading the input from
-a file): 0.16 s (47 MB).
+Size: the input is fasta's output at n = 25,000,000 (254,166,745 bytes), the
+Benchmarks Game's; the output is as long. The file is `$INPUTS/fasta-25000000.txt`
+(`args.txt`), which `clbg/inputs.sh` writes with the C fasta reference (see
+the top README's "Input files"). Prints `bytes 254166745` and
+`fnv1a 1366151672`. On a cluster mini (M4, one thread, the median
+of 5 wall times; main 7b935ffd, integration 9bce56e6): Bend 0.54 s on main,
+0.53 s on integration (9.8G instructions, 450 MB peak: the input's array, 256
+MB, and the output buffers, 64 and 128 MB, the first kept by the allocator);
+the C reference (`cc -O3`) piped into `digest.c`, 0.45 s (123 MB).
 
-Deviations:
-- The input is generated in the program, not read from stdin, with fasta's
-  generator, selection and ALU repeat (the code of `clbg/fasta`): each
-  section's lines are generated and consed onto a list, the last line first,
-  as the reference's `rd` does with the lines it reads. A line is generated
-  letter by letter onto the front of a `String` and reversed once complete,
-  so the lines are the input's lines in their order. The headers are written
-  as the reference writes them, not generated and parsed.
+Data structures, as the C's: the input is read with byte-words
+(`tools/lib/byte-words/`, as `calx/`) into an `Array<U32>`, four bytes a
+word, little-endian; the output buffer is one packed `Array<U32>`, reused
+from sequence to sequence and replaced by a larger one when a sequence needs
+more (the C `realloc`s by 12,777,888 bytes).
+- Each sequence's header is found by its `\n` and its end by the next `>`,
+  each with a word-at-a-time `memchr` (calx/logs's); the C reads line by
+  line with `fgets`.
+- Pass 1 (the C's `*(--pr) = xtab[c]` loop): a word of the text at a time,
+  its bytes outside the sequence masked to 0, each byte looked up in the
+  table (an `Array<U32>` of 256), the non-zero results gathered into one
+  value (a multiply by 1 or 256, no branch), and those bytes put below the
+  ones before them in the buffer, filled from its end down; a word goes into
+  the array when it fills.
+- Pass 2 (the C's `memmove` of 60 bytes and a `\n` per line to the buffer's
+  start): four bytes at a time (`le32_at`, two word reads at any offset) put
+  at the output's end, a newline after each 60; the output stays behind the
+  bytes still to move, as in the C.
 - The output is not written: the port prints the byte count and the 32-bit
-  FNV-1a hash of the bytes the reference writes, in the reference's order
-  (each full line of 60 is preceded by its newline; the header of the next
-  section by one), and `clbg/digest.c` computes the two numbers from the
-  reference's output. Each byte is hashed as it is put into the line buffer,
-  so the buffer itself is not kept: its column is.
-- A line is walked from its end by non-tail recursion over the `String`
-  (60 deep); the reference indexes its string from the end.
-- The complement table is an `Array<U32>` of 256 entries (the reference's
-  `Bytes`); the column wraps from 60 to 1 by arithmetic, not a branch.
+  FNV-1a hash of the bytes the C writes (each header, then each formatted
+  sequence from its buffer), and `clbg/digest.c` computes the two numbers
+  from the reference's output; the C reference is timed piped into it. The
+  reference's first-character check (`1st char not '>'`) is left out.
 
-Expected output: the OCaml reference (`ocamlopt`) and the C reference
-(`cc -O3`), each reading the C fasta reference's output at 5,000,000 and piped
-through `clbg/digest.c`, print the two lines above. At n = 1000 the port prints
-`bytes 10245`, `fnv1a 3542197540`, the digest of the archive's `1000_out` (and
-the C fasta's output at 1000 is the archive's `revcomp-input1000.txt`).
+Expected output: the C reference (`cc -O3`) and the OCaml reference
+(`ocamlopt`), each reading the C fasta reference's output at 25,000,000 and
+piped through `clbg/digest.c`, print the two lines above (and the first
+port's at 5,000,000; at n = 1000 the port prints `bytes 10245`,
+`fnv1a 3542197540`, the digest of the archive's `1000_out`).
+
+The first port (in git before this one: fasta's generator in the program,
+each line a cons-list `String`, the lines a `List`, walked from each line's
+end) is not kept: at 25,000,000 its largest sequence would take about 2 GB
+as cons strings. It ran 5,000,000 (50,833,411
+bytes): 0.46 s on main, 0.43 s on integration (389 MB on main), against the C
+reference's 0.08 s there.
 
 ## pidigits
 
@@ -260,31 +279,49 @@ den, that quotient is the next digit d, and acc = 10 (acc - d den), num =
 10 num. Digits are printed ten to a line, each line followed by `\t:` and the
 count.
 
-Size: N = 1000 digits (the Benchmarks Game prints 10,000). At 1000 digits the
-integers reach 37,000 bits (2,300 limbs) over 3,313 terms. Bend, one thread:
-1.1 s; the C reference on GMP: 0.01 s at 1000 (0.31 s at 10,000).
+Size: N = 10,000 digits, the Benchmarks Game's (N is 10,000 times the length
+of `IO.args`). The integers reach about 484,000 bits (32,300 limbs) over
+33,200 terms. On a cluster mini (M4, one thread,
+the median of 5 wall times; bendlang/bend main 7b935ffd and nicolas-abril/bend
+`opt/integration` 9bce56e6): Bend 3.48 s on main, 3.48 s on integration (55.1G
+instructions, 3.8 MB peak); the C reference on GMP (statically linked,
+Homebrew GMP 6.3) 0.24 s (4.4G instructions). The port is the repository's
+second program past 3 s (with `kostya/bf`), kept at the Benchmarks Game's size
+so that the ratio to GMP is the published one. Most of the gap is the limbs:
+15 bits against GMP's 64 is 4.3 times the limbs, at roughly 13 instructions
+a limb a pass against GMP's 4 (estimated from the instruction counts and the
+passes a term makes).
 
-The bignums, written for this port (the benchmark measures them):
-- A natural number is a `Big`, a list of 16-bit limbs held in `U32`s, least
-  significant first, normalized (no zero limb at the top; 0 is the empty
-  list). Lists, not Arrays: every operation is one walk from the least
-  significant limb, building the result as it goes, and the results are
-  fresh values (GMP updates in place).
-- `mul(a, k, c)` multiplies by a word below 2^16 (a limb times k plus a carry
-  fits a U32); `add` and `sub` carry and borrow limb by limb, `sub` keeping
-  the result normalized with `cons0`; `cmp` walks both from the bottom,
-  the highest differing limb deciding.
-- `acc` goes negative (after a digit is eliminated, and then for a few
-  terms), so it is an `Int`, a sign and a magnitude, with the three signed
-  operations the spigot needs: add a natural, multiply by a word, subtract
-  two naturals into a signed result. `den` and `num` stay natural.
-- The quotient `(n num + acc) / den` is found by repeated subtraction (at
-  most 16, fuel 16; the quotient is a digit, at most 9 here); GMP's
-  `mpz_tdiv_q` divides. The numerator is positive there (acc >= num > 0), so
-  truncation and floor agree.
-- A multiplier must be below 2^16: 2k + 1 is, up to k = 32767, which is
-  about 9,800 digits. The Benchmarks Game's 10,000 digits need k up to
-  33,200: past this port's range without wider limbs.
+The bignums, written for this port (the benchmark measures them), are GMP's
+layout: an `mpz` is a limb array and a size, and the spigot's operations are
+the `mpn` loops GMP runs, in place.
+- A number is an `Array<U32>` of 15-bit limbs, least significant first, and
+  its size (no zero limb at the top; 0 has size 0); every limb from the size
+  up is 0, so a loop may run over the longer operand's limbs. acc, den, num
+  and a scratch number (the C's `tmp1`/`tmp2`) are four arrays allocated once,
+  each with room for the largest value (2^17 limbs: a term multiplies by less
+  than 2^17), where GMP reallocates as they grow.
+- 15-bit limbs, not GMP's 64: Bend has no 64-bit integer and no high half of
+  a 32-bit product. A limb times a multiplier below 2^17, plus a limb, plus a
+  carry, fits a `U32`, so 2k + 1 may reach 131,071 (about 19,700 digits). The
+  first port's 16-bit limbs held multipliers below 2^16, about 9,800 digits.
+- `mul1` (`mpn_mul_1`: `den *= 2k + 1`, `num *= k`, `acc *= 10`, ...), `addm`
+  and `subm` (`mpn_addmul_1` / `mpn_submul_1`: a word times one number added
+  to or taken from another, in place), `neg` (`mpn_neg`), a top-down compare,
+  and a normalization that drops top zero limbs.
+- acc goes negative (after a digit is eliminated, and then for a few terms),
+  so it has a sign beside its magnitude, as an `mpz` does: `acc += 2 num` and
+  `acc -= d den` add the magnitudes when the signs agree, and otherwise
+  subtract (`subm`) and, on a borrow out, negate the limbs and flip the sign
+  (GMP's `mpz_aorsmul_1`).
+- `extract_digit` writes `num * nth + acc` into the scratch array in one pass
+  (`mpz_mul_ui` and `mpz_add`), then divides it by den for a quotient below
+  16 (`mpz_tdiv_q`): N / (D + 1), with D den's top two limbs and N the
+  numerator's three limbs from den's top one down (in `Nat`), is the quotient
+  or one less (D is at least 2^15 once den has two limbs; a one-limb den gives
+  a lower bound), and passes of `numerator - k den`, done for the borrow
+  alone, for k = q + 1, q + 2, ..., correct it (one pass, almost always).
+  The first port subtracted den up to nine times.
 
 Other deviations:
 - The reference prints each digit with `putchar`; the port collects the
@@ -295,10 +332,14 @@ Other deviations:
   archive's `27_out` pads it; `pidigits.ghc` does); N is a multiple of 10
   here, so the outputs agree.
 
-Expected output: the C reference built here against Homebrew's GMP and the
-Haskell reference (`ghc -O2`) both print the same 1000 digits; a Python
-transcription of the reference's loop on Python integers does too, and the
-Haskell reference prints the archive's `27_out` at 27.
+Expected output: the C reference built here against Homebrew's GMP prints
+the same 10,000 digits (and the first port's 1,000 at 1000, which the
+Haskell reference and a Python transcription also printed).
+
+The first port (in git before this one; `Big`, a list of 16-bit limbs, each
+operation a fresh list) is not kept beside it: it cannot reach 10,000 digits
+(its multipliers stop at 2^16) and took 1.1 s at 1,000; on the cluster mini 0.92 s on main and
+0.56 s on integration (GMP: under 0.01 s).
 
 ## binary-trees (not in core)
 
@@ -410,8 +451,8 @@ the interpreter).
 
 Follows `regexredux.python3` (Python, by Dominique Wahli, Ahmad Syukri and
 Justin Peel); `reference/` also has `regexredux.ocaml-2.ocaml` (OCaml, on the
-`Str` library). Not in core: most of its time is fasta's generator and
-scans of a string, which the core programs cover.
+`Str` library). Not in core: most of its time is scans of a text, which the
+core programs cover.
 
 Read fasta's output; delete the header lines and newlines (`>.*\n|\n`
 replaced by nothing); count the non-overlapping matches of nine patterns of
@@ -421,33 +462,48 @@ to `<3>`, `a[NSt]|BY` to `<2>`, `<[^>]*>` to `|`, `\|[^|][^|]*\|` to `-`);
 print the counts, the input's length, the cleaned length and the final
 length.
 
-Size: the input is fasta's output at n = 250,000 (2,541,745 bytes; the
-Benchmarks Game reads fasta's output at 5,000,000). Bend, one thread: 1.3 s
-(86 MB); the Python reference: 0.57 s (on four processes), the OCaml
-reference: 0.29 s.
+Size: the input is fasta's output at n = 1,000,000 (10,166,745 bytes; the
+Benchmarks Game reads fasta's output at 5,000,000), the file
+`$INPUTS/fasta-1000000.txt` (`args.txt`), which `clbg/inputs.sh` writes with
+the C fasta reference. On a cluster mini (M4, one thread, the median of 5 wall times;
+main 7b935ffd, integration 9bce56e6): Bend 1.34 s on main, 1.12 s on
+integration (31.1G and 22.5G instructions, 82 MB peak); the Python reference
+0.82 s (on four processes, 1.9 s of CPU), the OCaml reference not timed there
+(no OCaml on the minis; 0.29 s at 250,000 on the local M4).
+
+Data structures: every text is a packed byte array, as the references'
+strings are byte buffers: the input is read with byte-words into an
+`Array<U32>`, four bytes a word, and each substitution (the clean-up
+included) writes its result into a new one (room for three times the
+text's length, a replacement being at most three bytes), the previous one
+then freed. The patterns, a handful of items each, are lists.
 
 The regex engine, written for this port (the benchmark measures it): a
-pattern is parsed into alternatives of items, each item a literal character
-(or `\x`), `.` (any character but newline), a class `[...]` or `[^...]`, and
-a flag for a following `*`; there are no groups, which none of the patterns
-uses. Matching backtracks the way Python's `re` does: alternatives in order,
-`*` greedy and giving back one character at a time. `findall` tries a match
-at each position and, after one, goes on from its end; `sub` copies the text
-with every match replaced, building the result last character first and
-reversing it once. The matching and parsing functions are `@unsafe` (the
-recursion through a starred item keeps the item while the text shrinks, and
-backtracks).
+pattern is parsed into alternatives of items, each item a literal byte (or
+`\x`), `.` (any byte but newline), a class `[...]` or `[^...]`, and a flag for
+a following `*`; there are no groups, which none of the patterns uses.
+Matching backtracks the way Python's `re` does: alternatives in order, `*`
+greedy (the run found first) and giving back one byte at a time. Each
+pattern also has a table of the bytes a match can start with (an
+`Array<U32>` of 256, sre's charset prefix check): `findall` and `sub` read
+the text a byte at a time (`byte_at`) and try a match only where that byte
+can start one, going on from a match's end after one. `sub` copies the
+other bytes into its output four to a word (the word being built is stored
+at every byte, so a byte costs no branch). The matching and parsing
+functions are `@unsafe` (the recursion through a starred item keeps the item
+while the position moves, and backtracks).
 
 Other deviations:
-- The input is generated in the program, as text with its headers and
-  newlines, by fasta's generator, selection and ALU repeat (the code of
-  `clbg/fasta`), last character first, then reversed once; the reference
-  reads it from stdin. The removal of headers and newlines is done by the
-  engine, as in the reference.
-- Strings are Bend's cons lists of characters; the lengths are counted by
-  walking them.
 - Sequential: the reference counts the nine variants in a process pool.
 
-Expected output: the Python and OCaml references, reading the C fasta
-reference's output at 250,000, print the same lines. At n = 1000 the port,
-compiled and on the interpreter, prints the archive's `1000_out`.
+Expected output: the Python reference, reading the C fasta reference's
+output at 1,000,000, prints the lines in `expected.txt`; at 250,000 the
+Python and OCaml references print the first port's, and at n = 1000 the
+first port, compiled and on the interpreter, printed the archive's
+`1000_out`.
+
+The first port (in git before this one: fasta's generator in the program,
+every text a cons-list `String`, `sub` building its result last character
+first) is not kept: at 1,000,000 it would take about 5 s and 350 MB.
+It ran 250,000 (2,541,745 bytes): 1.19 s on main, 0.94 s on integration, against
+Python's 0.43 s there; the array port runs about 3.5 times as fast a byte.
