@@ -7,14 +7,16 @@
 # access log: lines of a web server's combined log format) into an
 # Array<U32> with byte-words (four bytes a word, little-endian), as the C
 # reads it into a byte buffer, and take each line apart as the C does, by
-# searching its bytes (memchr), no regular expressions: count requests by
-# status and by hour, by method, and requests and bytes by path (the query
-# string dropped and a numeric last segment folded to {id}), in arrays
-# (the method and path names searched in order, as the C's arrays of
-# structs), and the distinct client addresses (an open-addressing FNV-1a
-# set on arrays, doubled at half full, as the C writes). Prints lines,
-# ips, then status, method (sorted by name), path (by count, then name)
-# and hour lines as the C program does.
+# searching its bytes (memchr, here a word at a time as a C library's),
+# no regular expressions: count requests by status and by hour, by
+# method, and requests and bytes by path (the query string dropped and a
+# numeric last segment folded to {id}), in arrays (the method and path
+# names searched in order, as the C's arrays of structs), and the
+# distinct client addresses (an open-addressing FNV-1a set on arrays,
+# doubled at half full, its keys copied one after another into an arena
+# as the C mallocs them). Prints lines, ips, then status, method (sorted
+# by name), path (by count, then name) and hour lines as the C program
+# does.
 # Usage, as logs.c: logs FILE (calx: inputs log 1000000).
 
 import Base
@@ -40,93 +42,98 @@ def fnvr(k: Nat, +h: U32, +i: U32, r: Array<U32> & U32) -> TH:
       fnvr(q, ((h .^. c) * 435 : U32), (i + 1 : U32),
         W.byte_at(tx, (i + 1 : U32)))
 
+# the wl bytes of tx (packed) from byte st
 def hash(tx: Array<U32>, +st: U32, +wl: U32) -> TH:
   fnvr(U32.to_nat(wl), 2216829733, st, W.byte_at(tx, st))
 
-type T2 is Type:
-  T2{tx: Array<U32>, a: U32, b: U32}
-
-def rd2.b(+a: U32, r: Array<U32> & U32) -> T2:
-  (tx, +b) = r
-  T2{tx, a, b}
-
-def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
-  (tx, +a) = r
-  rd2.b(a, W.byte_at(tx, j))
-
-def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
-  rd2.a(j, W.byte_at(tx, i))
-
-type TB is Type:
-  TB{tx: Array<U32>, eq: Bool}
-
-# whether the k bytes at i and j are equal (the pair at i, j read in r)
-def req(k: Nat, eq: Bool, +i: U32, +j: U32, r: T2) -> TB:
-  match k eq:
-    case _ False{}:
-      T2{tx, a, b} = r
-      TB{tx, False{}}
-    case 0n True{}:
-      T2{tx, a, b} = r
-      TB{tx, True{}}
-    case 1n+q True{}:
-      T2{tx, +a, +b} = r
-      req(q, U32.is_eq(a, b), (i + 1 : U32), (j + 1 : U32),
-        rd2(tx, (i + 1 : U32), (j + 1 : U32)))
-
-# The set: a key is a run of the text, its start + 1 in ks (0: an empty
-# slot) and its length in ls; cap slots, len keys
+# The set (the C's keys[]): slot i holds 0 (empty) or 1 + where its key
+# starts in ka, the keys' arena (the C's malloc'd copies, one after
+# another): a key is its length (the C's strlen), then its bytes packed
+# four a word, the last word's spare bytes 0; cap slots, len keys, kn words
+# of the arena used of kc
 type HS is Type:
-  HS{ks: Array<U32>, ls: Array<U32>, cap: U32, len: U32}
+  HS{ks: Array<U32>, ka: Array<U32>, kc: U32, kn: U32, cap: U32, len: U32}
+
+# the low rem bytes of a word (all four from 4 on)
+def kmask(+rem: U32) -> U32:
+  Bool.pick(U32, (rem < 4 : U32),
+    (U32.shln(1, U32.to_nat((rem << 3n : U32))) - 1 : U32), 4294967295)
+
+# a key's word and the text's four bytes it is compared with
+type KW is Type:
+  KW{tx: Array<U32>, ka: Array<U32>, a: U32, b: U32}
+
+def kw.b(ka: Array<U32>, +a: U32, r: Array<U32> & U32) -> KW:
+  (tx, +b) = r
+  KW{tx, ka, a, b}
+
+def kw.a(tx: Array<U32>, +i: U32, r: Array<U32> & U32) -> KW:
+  (ka, +a) = r
+  kw.b(ka, a, W.le32_at(tx, i))
+
+# the arena's word j and the text's four bytes from i
+def kw(tx: Array<U32>, ka: Array<U32>, +i: U32, +j: U32) -> KW:
+  kw.a(tx, i, Array.get(U32, ka, j))
+
+type KE is Type:
+  KE{tx: Array<U32>, ka: Array<U32>, eq: Bool}
+
+# whether n more words of the key from j equal the text's bytes from i
+# (rem of them left), a word at a time (the C's memcmp; the pair read in r)
+def weq(n: Nat, eq: Bool, +i: U32, +j: U32, +rem: U32, r: KW) -> KE:
+  match n eq:
+    case 1n+q True{}:
+      KW{tx, ka, +a, +b} = r
+      weq(q, U32.is_eq(a, (b .&. kmask(rem) : U32)), (i + 4 : U32),
+        (j + 1 : U32), (rem - 4 : U32), kw(tx, ka, (i + 4 : U32), (j + 1 : U32)))
+    case _ _:
+      KW{tx, ka, a, b} = r
+      KE{tx, ka, eq}
 
 type Pb is Type:
-  PEmpty{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, at: U32}
-  PHit{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, at: U32}
-  PNext{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, at: U32}
+  PEmpty{tx: Array<U32>, ks: Array<U32>, ka: Array<U32>, at: U32}
+  PHit{tx: Array<U32>, ks: Array<U32>, ka: Array<U32>, at: U32}
+  PNext{tx: Array<U32>, ks: Array<U32>, ka: Array<U32>, at: U32}
 
-def look.h(eq: Bool, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
-           +at: U32) -> Pb:
+def look.r(ks: Array<U32>, +at: U32, r: KE) -> Pb:
+  KE{tx, ka, eq} = r
   match eq:
     case True{}:
-      PHit{tx, ks, ls, at}
+      PHit{tx, ks, ka, at}
     case False{}:
-      PNext{tx, ks, ls, at}
+      PNext{tx, ks, ka, at}
 
-def look.r(ks: Array<U32>, ls: Array<U32>, +at: U32, tb: TB) -> Pb:
-  TB{tx, eq} = tb
-  look.h(eq, tx, ks, ls, at)
-
-def look.q(same: Bool, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+def look.q(same: Bool, tx: Array<U32>, ks: Array<U32>, ka: Array<U32>,
            +at: U32, +st: U32, +wl: U32, +k: U32) -> Pb:
   match same:
     case True{}:
-      look.r(ks, ls, at, req(U32.to_nat(wl), True{}, (k - 1 : U32), st,
-        rd2(tx, (k - 1 : U32), st)))
+      look.r(ks, at, weq(U32.to_nat(((wl + 3) >> 2n : U32)), True{}, st, k,
+        wl, kw(tx, ka, st, k)))
     case False{}:
-      PNext{tx, ks, ls, at}
+      PNext{tx, ks, ka, at}
 
 def look.l(tx: Array<U32>, ks: Array<U32>, +at: U32, +st: U32, +wl: U32,
            +k: U32, r: Array<U32> & U32) -> Pb:
-  (ls, +l) = r
-  look.q(U32.is_eq(l, wl), tx, ks, ls, at, st, wl, k)
+  (ka, +l) = r
+  look.q(U32.is_eq(l, wl), tx, ks, ka, at, st, wl, k)
 
-def look.e(e: Bool, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
+def look.e(e: Bool, tx: Array<U32>, ks: Array<U32>, ka: Array<U32>,
            +at: U32, +st: U32, +wl: U32, +k: U32) -> Pb:
   match e:
     case True{}:
-      PEmpty{tx, ks, ls, at}
+      PEmpty{tx, ks, ka, at}
     case False{}:
-      look.l(tx, ks, at, st, wl, k, Array.get(U32, ls, at))
+      look.l(tx, ks, at, st, wl, k, Array.get(U32, ka, (k - 1 : U32)))
 
-def look.k(tx: Array<U32>, ls: Array<U32>, +at: U32, +st: U32, +wl: U32,
+def look.k(tx: Array<U32>, ka: Array<U32>, +at: U32, +st: U32, +wl: U32,
            r: Array<U32> & U32) -> Pb:
   (ks, +k) = r
-  look.e(U32.is_zero(k), tx, ks, ls, at, st, wl, k)
+  look.e(U32.is_zero(k), tx, ks, ka, at, st, wl, k)
 
 # slot at: empty, the key (the wl bytes at st), or another key
-def look(tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, +at: U32, +st: U32,
+def look(tx: Array<U32>, ks: Array<U32>, ka: Array<U32>, +at: U32, +st: U32,
          +wl: U32) -> Pb:
-  look.k(tx, ls, at, st, wl, Array.get(U32, ks, at))
+  look.k(tx, ka, at, st, wl, Array.get(U32, ks, at))
 
 def fuel(+cap: U32) -> Nat:
   (U32.to_nat(cap) + 1n : Nat)
@@ -134,14 +141,14 @@ def fuel(+cap: U32) -> Nat:
 # linear probing from the key's home
 def hprobe(f: Nat, p: Pb, +mask: U32, +st: U32, +wl: U32) -> Pb:
   match f p:
-    case _ PEmpty{tx, ks, ls, at}:
-      PEmpty{tx, ks, ls, at}
-    case _ PHit{tx, ks, ls, at}:
-      PHit{tx, ks, ls, at}
-    case 0n PNext{tx, ks, ls, at}:
-      PNext{tx, ks, ls, at}
-    case 1n+g PNext{tx, ks, ls, +at}:
-      hprobe(g, look(tx, ks, ls, ((at + 1) .&. mask : U32), st, wl), mask, st,
+    case _ PEmpty{tx, ks, ka, at}:
+      PEmpty{tx, ks, ka, at}
+    case _ PHit{tx, ks, ka, at}:
+      PHit{tx, ks, ka, at}
+    case 0n PNext{tx, ks, ka, at}:
+      PNext{tx, ks, ka, at}
+    case 1n+g PNext{tx, ks, ka, +at}:
+      hprobe(g, look(tx, ks, ka, ((at + 1) .&. mask : U32), st, wl), mask, st,
         wl)
 
 # growing: every key moved to the first empty slot from its home
@@ -164,43 +171,40 @@ def efind(f: Nat, r: EF, +mask: U32) -> EF:
     case 1n+g EF{ks, +at, False{}}:
       efind(g, ef(ks, ((at + 1) .&. mask : U32)), mask)
 
-# the text, the old table's arrays and the new one's
+# the arena, the old table and the new one
 type MV is Type:
-  MV{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, nks: Array<U32>,
-     nls: Array<U32>, ncap: U32}
+  MV{ka: Array<U32>, ks: Array<U32>, nks: Array<U32>, ncap: U32}
 
-def mv.put(+k: U32, +l: U32, tx: Array<U32>, ks: Array<U32>, ls: Array<U32>,
-           nls: Array<U32>, +ncap: U32, r: EF) -> MV:
+def mv.put(+k: U32, ka: Array<U32>, ks: Array<U32>, +ncap: U32, r: EF) -> MV:
   EF{nks, +at, e} = r
-  MV{tx, ks, ls, Array.set(U32, nks, at, k), Array.set(U32, nls, at, l), ncap}
+  MV{ka, ks, Array.set(U32, nks, at, k), ncap}
 
-def mv.h(+k: U32, +l: U32, ks: Array<U32>, ls: Array<U32>, nks: Array<U32>,
-         nls: Array<U32>, +ncap: U32, th: TH) -> MV:
-  TH{tx, +h} = th
-  mv.put(k, l, tx, ks, ls, nls, ncap,
+def mv.h(+k: U32, ks: Array<U32>, nks: Array<U32>, +ncap: U32, th: TH) -> MV:
+  TH{ka, +h} = th
+  mv.put(k, ka, ks, ncap,
     efind(fuel(ncap), ef(nks, (h .&. (ncap - 1) : U32)), (ncap - 1 : U32)))
 
-def mv.l(+k: U32, tx: Array<U32>, ks: Array<U32>, nks: Array<U32>,
-         nls: Array<U32>, +ncap: U32, r: Array<U32> & U32) -> MV:
-  (ls, +l) = r
-  mv.h(k, l, ks, ls, nks, nls, ncap, hash(tx, (k - 1 : U32), l))
+def mv.l(+k: U32, ks: Array<U32>, nks: Array<U32>, +ncap: U32,
+         r: Array<U32> & U32) -> MV:
+  (ka, +l) = r
+  mv.h(k, ks, nks, ncap, hash(ka, (k << 2n : U32), l))
 
-def mv.e(e: Bool, +j: U32, +k: U32, tx: Array<U32>, ks: Array<U32>,
-         ls: Array<U32>, nks: Array<U32>, nls: Array<U32>, +ncap: U32) -> MV:
+def mv.e(e: Bool, +k: U32, ka: Array<U32>, ks: Array<U32>, nks: Array<U32>,
+         +ncap: U32) -> MV:
   match e:
     case True{}:
-      MV{tx, ks, ls, nks, nls, ncap}
+      MV{ka, ks, nks, ncap}
     case False{}:
-      mv.l(k, tx, ks, nks, nls, ncap, Array.get(U32, ls, j))
+      mv.l(k, ks, nks, ncap, Array.get(U32, ka, (k - 1 : U32)))
 
-def mv.k(+j: U32, tx: Array<U32>, ls: Array<U32>, nks: Array<U32>,
-         nls: Array<U32>, +ncap: U32, r: Array<U32> & U32) -> MV:
+def mv.k(ka: Array<U32>, nks: Array<U32>, +ncap: U32, r: Array<U32> & U32) ->
+  MV:
   (ks, +k) = r
-  mv.e(U32.is_zero(k), j, k, tx, ks, ls, nks, nls, ncap)
+  mv.e(U32.is_zero(k), k, ka, ks, nks, ncap)
 
 def mv.one(+j: U32, s: MV) -> MV:
-  MV{tx, ks, ls, nks, nls, +ncap} = s
-  mv.k(j, tx, ls, nks, nls, ncap, Array.get(U32, ks, j))
+  MV{ka, ks, nks, +ncap} = s
+  mv.k(ka, nks, ncap, Array.get(U32, ks, j))
 
 def mv(c: Nat, +j: U32, s: MV) -> MV:
   match c:
@@ -209,43 +213,76 @@ def mv(c: Nat, +j: U32, s: MV) -> MV:
     case 1n+q:
       mv(q, (j + 1 : U32), mv.one(j, s))
 
+def grow.fin(+kc: U32, +kn: U32, +len: U32, s: MV) -> HS:
+  MV{ka, ks, nks, +ncap} = s
+  HS{nks, ka, kc, kn, ncap, len}
+
+def grow(hs: HS) -> HS:
+  HS{ks, ka, +kc, +kn, +cap, +len} = hs
+  +nc = (cap * 2 : U32)
+  +d = U32.log2(nc)
+  grow.fin(kc, kn, len, mv(U32.to_nat(cap), 0,
+    MV{ka, ks, Array.new(U32, d, 0), nc}))
+
+def grow.if(big: Bool, hs: HS) -> HS:
+  match big:
+    case True{}:
+      grow(hs)
+    case False{}:
+      hs
+
 type TS is Type:
   TS{tx: Array<U32>, hs: HS}
 
-def grow.fin(+len: U32, s: MV) -> TS:
-  MV{tx, ks, ls, nks, nls, +ncap} = s
-  TS{tx, HS{nks, nls, ncap, len}}
+# the key's words copied into the arena from j (the text's four bytes at i
+# read in r; rem bytes left)
+type CK is Type:
+  CK{tx: Array<U32>, ka: Array<U32>}
 
-def grow(tx: Array<U32>, hs: HS) -> TS:
-  HS{ks, ls, +cap, +len} = hs
-  +nc = (cap * 2 : U32)
-  +d = U32.log2(nc)
-  grow.fin(len, mv(U32.to_nat(cap), 0,
-    MV{tx, ks, ls, Array.new(U32, d, 0), Array.new(U32, d, 0), nc}))
+def kput(n: Nat, +i: U32, +j: U32, +rem: U32, ka: Array<U32>,
+         r: Array<U32> & U32) -> CK:
+  match n:
+    case 0n:
+      (tx, w) = r
+      CK{tx, ka}
+    case 1n+q:
+      (tx, +w) = r
+      kput(q, (i + 4 : U32), (j + 1 : U32), (rem - 4 : U32),
+        Array.set(U32, ka, j, (w .&. kmask(rem) : U32)),
+        W.le32_at(tx, (i + 4 : U32)))
 
-def grow.if(big: Bool, tx: Array<U32>, hs: HS) -> TS:
-  match big:
-    case True{}:
-      grow(tx, hs)
-    case False{}:
-      TS{tx, hs}
+def add.in(ks: Array<U32>, +at: U32, +kc: U32, +kn: U32, +nw: U32,
+           +cap: U32, +len: U32, r: CK) -> TS:
+  CK{tx, ka} = r
+  +l = (len + 1 : U32)
+  TS{tx, grow.if((l * 2 > cap : U32), HS{Array.set(U32, ks, at,
+    (kn + 1 : U32)), ka, kc, (kn + 1 + nw : U32), cap, l})}
 
-def add.r(+st: U32, +wl: U32, +cap: U32, +len: U32, p: Pb) -> TS:
+# the key (wl bytes at st) put at the arena's end, its length first
+def add.put(tx: Array<U32>, ks: Array<U32>, +at: U32, +st: U32, +wl: U32,
+            +kn: U32, +cap: U32, +len: U32, r: Array<U32> & U32) -> TS:
+  (ka, +kc) = r
+  +nw = ((wl + 3) >> 2n : U32)
+  add.in(ks, at, kc, kn, nw, cap, len, kput(U32.to_nat(nw), st, (kn + 1 : U32),
+    wl, Array.set(U32, ka, kn, wl), W.le32_at(tx, st)))
+
+def add.r(+st: U32, +wl: U32, +kc: U32, +kn: U32, +cap: U32, +len: U32,
+          p: Pb) -> TS:
   match p:
-    case PHit{tx, ks, ls, at}:
-      TS{tx, HS{ks, ls, cap, len}}
-    case PEmpty{tx, ks, ls, +at}:
-      +l = (len + 1 : U32)
-      grow.if((l * 2 > cap : U32), tx, HS{Array.set(U32, ks, at, (st + 1 : U32)),
-        Array.set(U32, ls, at, wl), cap, l})
-    case PNext{tx, ks, ls, at}:
-      TS{tx, HS{ks, ls, cap, len}}
+    case PHit{tx, ks, ka, at}:
+      TS{tx, HS{ks, ka, kc, kn, cap, len}}
+    case PEmpty{tx, ks, ka, +at}:
+      add.put(tx, ks, at, st, wl, kn, cap, len,
+        W.room(ka, kc, (kn + 1 + ((wl + 3) >> 2n) : U32)))
+    case PNext{tx, ks, ka, at}:
+      TS{tx, HS{ks, ka, kc, kn, cap, len}}
 
 def add.h(hs: HS, +st: U32, +wl: U32, th: TH) -> TS:
-  HS{ks, ls, +cap, +len} = hs
+  HS{ks, ka, +kc, +kn, +cap, +len} = hs
   TH{tx, +h} = th
-  add.r(st, wl, cap, len, hprobe(fuel(cap),
-    look(tx, ks, ls, (h .&. (cap - 1) : U32), st, wl), (cap - 1 : U32), st, wl))
+  add.r(st, wl, kc, kn, cap, len, hprobe(fuel(cap),
+    look(tx, ks, ka, (h .&. (cap - 1) : U32), st, wl), (cap - 1 : U32), st,
+    wl))
 
 # the address, the wl bytes at st, added
 def set.add(tx: Array<U32>, hs: HS, +st: U32, +wl: U32) -> TS:
@@ -504,28 +541,67 @@ def commit(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
   commit.ip(lines, kb, hr, ms, ml, ps, pe, fold, st, sz, sts, hn, hb, mt, pt,
     set.add(tx, hs, ls, il))
 
+# two bytes, at i and j
+type T2 is Type:
+  T2{tx: Array<U32>, a: U32, b: U32}
+
+def rd2.b(+a: U32, r: Array<U32> & U32) -> T2:
+  (tx, +b) = r
+  T2{tx, a, b}
+
+def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
+  (tx, +a) = r
+  rd2.b(a, W.byte_at(tx, j))
+
+def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
+  rd2.a(j, W.byte_at(tx, i))
+
+type TB is Type:
+  TB{tx: Array<U32>, eq: Bool}
+
 # the text and a position
 type TP is Type:
   TP{tx: Array<U32>, p: U32}
 
-# The C's memchr: where ch is among the bytes from p on, the first at the
-# fuel's count (the byte at p read in r; hit: the byte before was ch)
-def memchr(fl: Nat, hit: Bool, +p: U32, +ch: U32, r: Array<U32> & U32) -> TP:
-  match fl hit:
-    case _ True{}:
-      (tx, c) = r
-      TP{tx, (p - 1 : U32)}
-    case 0n False{}:
-      (tx, c) = r
-      TP{tx, p}
-    case 1n+k False{}:
-      (tx, +c) = r
-      memchr(k, U32.is_eq(c, ch), (p + 1 : U32), ch,
-        W.byte_at(tx, (p + 1 : U32)))
+# The C's memchr, a word at a time (as a C library's): in x = w ^ (ch *
+# 0x01010101) a byte of w equal to ch is 0, and (x - 0x01010101) & ~x &
+# 0x80808080 flags the first such byte exactly (a later flag may be a
+# borrow); in the first word the bytes before p are made 0xff, so none is
+# flagged or borrows. z0, last and b: whether word q - 1 had no flag,
+# whether it was the last word to look at, and where its first flag is; r:
+# word q, read (at most one word past the bytes, which the three spare
+# words cover)
+def wf(fl: Nat, z0: Bool, last: Bool, +q: U32, +e: U32, +pat: U32, +b: U32,
+       r: Array<U32> & U32) -> TP:
+  match fl z0 last:
+    case _ False{} _:
+      (tx, w) = r
+      TP{tx, Bool.pick(U32, (b < e : U32), b, e)}
+    case 1n+k True{} False{}:
+      (tx, +w) = r
+      +x = (w .^. pat : U32)
+      +z = (((x - 16843009) .&. U32.not(x)) .&. 2155905152 : U32)
+      wf(k, U32.is_zero(z), U32.is_ge(((q + 1) << 2n : U32), e), (q + 1 : U32),
+        e, pat, ((q << 2n) + (U32.from_nat(U32.ctz(z)) >> 3n) : U32),
+        Array.get(U32, tx, (q + 1 : U32)))
+    case _ _ _:
+      (tx, w) = r
+      TP{tx, e}
+
+def find.w(+p: U32, +n: U32, +pat: U32, r: Array<U32> & U32) -> TP:
+  (tx, +w) = r
+  +q = (p >> 2n : U32)
+  +e = (p + n : U32)
+  +x = ((w .^. pat) .|. (U32.shln(1, U32.to_nat(((p .&. 3) << 3n : U32))) - 1) : U32)
+  +z = (((x - 16843009) .&. U32.not(x)) .&. 2155905152 : U32)
+  wf(U32.to_nat(((n >> 2n) + 2 : U32)), U32.is_zero(z),
+    U32.is_ge(((q + 1) << 2n : U32), e), (q + 1 : U32), e, pat,
+    ((q << 2n) + (U32.from_nat(U32.ctz(z)) >> 3n) : U32),
+    Array.get(U32, tx, (q + 1 : U32)))
 
 # where ch is among the n bytes at p, else p + n
 def find(tx: Array<U32>, +p: U32, +n: U32, +ch: U32) -> TP:
-  memchr(U32.to_nat(n), False{}, p, ch, W.byte_at(tx, p))
+  find.w(p, n, (ch * 16843009 : U32), Array.get(U32, tx, (p >> 2n : U32)))
 
 # the last '/' among the bytes up to p, the first at the fuel's count (the
 # byte at p read in r; hit: the one at p + 1 is a '/')
@@ -755,7 +831,7 @@ def hours.show(ns: List<U32>, bs: List<Nat>, +i: U32) -> String:
 
 def report(w: Lw) -> String:
   Lw{+lines, hs, kb, sts, hn, hb, mt, pt} = w
-  HS{ks, ls, cap, +len} = hs
+  HS{ks, ka, kc, kn, cap, +len} = hs
   "lines " ++ U32.show(lines) ++ "\nips " ++ U32.show(len) ++ "\n"
     ++ statuses.show(Array.to_list(~U32, sts), 0)
     ++ methods.show(List.sort(~Count, ~count.le, ct.list(mt)))
@@ -772,7 +848,7 @@ def report.ls(s: LS) -> String:
 def run(r: Array<U32> & U32) -> String:
   (tx, +e) = r
   report.ls(lines(U32.to_nat(e), e, ls.of((0 < e : U32), 0,
-    TL{tx, Lw{0, HS{Array.new(U32, 10n, 0), Array.new(U32, 10n, 0), 1024, 0},
+    TL{tx, Lw{0, HS{Array.new(U32, 10n, 0), Array.new(U32, 16n, 0), 65536, 0, 1024, 0},
       Array.new(U32, 7n, 0), Array.new(U32, 10n, 0), Array.new(U32, 5n, 0),
       Array.new(Nat, 5n, 0n),
       Ct{Array.new(U32, 10n, 0), Array.new(U32, 4n, 0), Array.new(U32, 4n, 0),

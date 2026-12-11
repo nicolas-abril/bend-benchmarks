@@ -90,7 +90,7 @@ their times including making the input. The last column is the first ports'
 | program | core | size (calx's) | read | Bend main | Bend opt/integration | C reference | made in the program (b77eab0) | list ports (631ffeb) |
 |---|---|---|---:|---:|---:|---:|---|---|
 | `csv` | yes | 1,000,000 rows, 37 MB (the same) | 0.009 | 0.200 | 0.197 | 0.156 | 0.15 / 0.14 | 0.80 / wrong output |
-| `logs` | yes | 1,000,000 lines, 114 MB (the same) | 0.021 | 0.293 | 0.293 | 0.139 | 0.37 / 0.32 | 1.90 / 0.89 at 400,000 |
+| `logs` | yes | 1,000,000 lines, 114 MB (the same) | 0.021 | 0.165* | 0.142* | 0.127* | 0.37 / 0.32 | 1.90 / 0.89 at 400,000 |
 | `text` | yes | 1,000,000 lines (the same) | | 0.14 | 0.14 | 0.15 | | 0.96 / 0.50 at 400,000 |
 | `objects` | yes | 20 rounds of 200,000 (the same) | | 0.78 | 0.23 | 0.38 | | unchanged |
 | `hashmap` | no | 2,000,000 integer keys, 500,000 strings, 53 MB read (the same) | 0.013 | 0.350 | 0.336 | 0.275 | 0.44 / 0.42 | 0.97 / 0.58 |
@@ -100,11 +100,16 @@ their times including making the input. The last column is the first ports'
 | `parspectral` | no | n = 5,500 (the same) | 0.76 / 0.13 | 0.70 / 0.12 | 0.78 / 0.16 | unchanged |
 | `parsum` | no | 1,024,000,000 strips (2,000,000,000) | 0.60 / 0.09 | 0.59 / 0.09 | 0.59 / 0.10 | unchanged |
 
+\* `logs` since its word-at-a-time search and key arena (main 698b3c90, integration
+79d010ee): a cluster mini (M4), wall seconds, the median of 9 runs, the local machine
+being busy; there the first version took 0.258 s on main, 0.234 s on integration, and
+the C 0.127 s (locally 0.293, 0.293 and 0.139).
+
 `csv` reading its file (0.200 s) is slower than it was making the file in the program
 (0.15 s, of which making the file about 0.06 s), with fewer instructions (2.52G
 against 2.93G) but more cycles (0.79G against 0.63G); not looked into (a code
 placement effect is likely; the unpacked variant above runs the same). Peak memory
-on main: `sort` 328 MB (C 105 MB), `hashmap` 279 MB (285 MB), `logs` 261 MB (128 MB),
+on main: `sort` 328 MB (C 105 MB), `hashmap` 279 MB (285 MB), `logs` 265 MB (128 MB),
 `wordcount` 130 MB (50 MB), `csv` 108 MB (39 MB), `text` 386 MB (78 MB), `objects`
 124 MB (37 MB); the ports that made their input took up to 525 MB, the list ports up
 to 1.1 GB at their smaller sizes. The list ports are not kept beside the array ones: a program's directory has
@@ -160,7 +165,9 @@ one calx recorded).
 
 Follows `logs.c`. Reads the access log named by its argument (calx's `access_log`,
 seed 1112) with byte-words into an `Array<U32>`, four bytes a word, and takes each line
-apart as the C does, with a `memchr`-style search for each landmark: the line's `\n`;
+apart as the C does, with a `memchr` for each landmark, a word at a time as a C
+library's (the word xor the byte repeated has a zero byte where the byte is, which
+`(x - 0x01010101) & ~x & 0x80808080` flags): the line's `\n`;
 the address up to the first space; the hour from the two digits after the next `:`;
 the request between the next two `"` (the method up to its space, the path up to the
 next space or a `?`, its last `/` found from the end, an all-digit last segment folded
@@ -170,20 +177,41 @@ spaces and the size after the next space. Requests are counted by status
 methods and paths go in arrays of names (64 bytes a name), lengths, requests and bytes
 searched in order (the C's `Count` arrays; a name is compared with the text's bytes
 for a method, the folded copy's for a path); the distinct addresses go in an
-open-addressing set on arrays (key start + 1 and length a slot, 1,024 slots to start,
-FNV-1a, doubled at half full), as the C writes it. Prints the C's lines in its order.
+open-addressing set on arrays (1,024 slots to start, FNV-1a, doubled at half full), as
+the C writes it, each key copied at the end of an arena (an `Array<U32>`, the C's
+`malloc`ed copies one after another): its length, then its bytes four a word, a slot
+holding where it starts. A key is compared by its length (the C's `strlen`), then a
+word at a time (`memcmp`). Prints the C's lines in its order.
 
 Size: 1,000,000 lines (`inputs log 1000000`, 114 MB), calx's size (the list port ran
 400,000).
 
 Deviations:
-- The set's keys point into the text (start and length); the C `malloc`s a copy of
-  each. The hash is FNV-1a 64's low 32 bits, which give the C's slots (see `hashmap`).
+- The set's keys are copied into one arena, each with its length before it; the C
+  `malloc`s each copy with a 0 after it. The hash is FNV-1a 64's low 32 bits, which
+  give the C's slots (see `hashmap`).
 - Method and path names compare lengths, then bytes (the C: `strlen` and `memcmp`).
 - The methods and paths are read out into lists at the end and sorted with Base's
   `List.sort` (the C: `qsort`); 4 methods and a dozen paths.
 
 expected.txt: `logs.c` on `inputs log 1000000`.
+
+The first version (915befc) searched a byte at a time (`byte_at`, 13 instructions a
+byte) and kept the set's keys as start and length into the text, in two arrays: 0.293
+s on main, 2.1 times the C. By phase, cycles on one cluster mini (variant programs
+that stop after each phase; Bend main / C): reading 0.07 / 0.04 G, finding the line
+ends 0.25 / 0.05, the other fields 0.42 / 0.20, the address set 0.29 / 0.14, methods,
+paths and counts 0.08 / 0.11; 1.11 / 0.53 in all. The word-at-a-time `memchr` takes
+the line ends to 0.09 and the fields to 0.29 (libc's `memchr` hand-put in the emitted C
+would save 0.02 G more), the arena takes the set to 0.14 (keys in the 114 MB text
+missed the cache where the C's small copies hit: the C itself, its keys pointed into
+its text, takes 0.21): 0.70 G in all, 1.3 times the C. On `opt/integration` (08b251a3)
+the methods' and paths' searches compile to work-loop cases (#60's Bool split builds a
+closure where `ct.add` passes `search(pk, ...)` as an argument): 0.78 G; with
+nicolas-abril/bend's `opt/split-tail` (#73) merged, 0.59 G, 1.11 times the C. Peak
+memory, 265 MB against the C's 128: byte-words' `read` holds its own buffer of the file
+(128 MB) beside the array while it copies; reading straight into the array, hand-put
+in the emitted C, peaks at 149 MB (and saves 0.01 G cycles).
 
 ## text
 
