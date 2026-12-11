@@ -1,206 +1,25 @@
 # Origin: written for this repository (nicolas-abril/bend-benchmarks).
-# A Bend port of ellipog/calx @ 662de4a008, bench/suite/csv/csv.c, its
-# input generated in the program by bench/inputs.calx's sales generator;
+# A Bend port of ellipog/calx @ 662de4a008, bench/suite/csv/csv.c;
 # deviations in calx/README.md.
 # Licence: MIT (LICENSES/calx-MIT, for the program it ports).
 #
-# csv: a CSV report. Make calx's sales file (a header, then rows of a date,
-# a region, a product, a quantity and a price; some products quoted, with
-# commas and doubled quotes inside) in an Array<U32>, one byte a slot, as
-# the C reads the file into a byte buffer; read each row's five fields by
-# hand into field buffers (another Array<U32>) as the C's field() does,
-# and sum the rows, the quantity and the revenue (quantity times price) by
-# region|product in arrays searched in order (the C's array of 64
-# structs), and the revenue by month in an array. Prints each group,
-# sorted by key, as key|rows|quantity|revenue, then month 1 .. 12 and its
-# revenue. Prices are read as whole cents, so the revenue is exact (the C
-# sums doubles).
-# 1,000,000 rows (calx's size) times the length of IO.args.
+# csv: a CSV report. Read the file named by the first argument (calx's
+# sales file: a header, then rows of a date, a region, a product, a
+# quantity and a price; some products quoted, with commas and doubled
+# quotes inside) into an Array<U32> with byte-words (four bytes a word,
+# little-endian), as the C reads it into a byte buffer; read each row's
+# five fields by hand into field buffers (another Array<U32>) as the C's
+# field() does, and sum the rows, the quantity and the revenue (quantity
+# times price) by region|product in arrays searched in order (the C's
+# array of 64 structs), and the revenue by month in an array. Prints each
+# group, sorted by key, as key|rows|quantity|revenue, then month 1 .. 12
+# and its revenue. Prices are read as whole cents, so the revenue is exact
+# (the C sums doubles).
+# Usage, as csv.c: csv FILE (calx: inputs csv 1000000).
 
 import Base
-
-# xorshift64*, as bench/inputs.calx's Rng
-# -----------------------------------------
-
-# a 64-bit word as two U32 halves
-type W is Data:
-  W{hi: U32, lo: U32}
-
-# the high half of a 32 x 32 product, from 16-bit halves
-def mulhi(+a: U32, +b: U32) -> U32:
-  +a0 = (a .&. 65535 : U32)
-  +a1 = (a >> 16n : U32)
-  +b0 = (b .&. 65535 : U32)
-  +b1 = (b >> 16n : U32)
-  +p01 = (a0 * b1 : U32)
-  +p10 = (a1 * b0 : U32)
-  +mid = (((a0 * b0 : U32) >> 16n) + (p01 .&. 65535) + (p10 .&. 65535) : U32)
-  (a1 * b1 + (p01 >> 16n) + (p10 >> 16n) + (mid >> 16n) : U32)
-
-# the state's three xorshifts: s ^= s >> 12; s ^= s << 25; s ^= s >> 27
-def step(s: W) -> W:
-  W{+h0, +l0} = s
-  +l1 = (l0 .^. ((l0 >> 12n) .|. (h0 << 20n)) : U32)
-  +h1 = (h0 .^. (h0 >> 12n) : U32)
-  +h2 = (h1 .^. ((h1 << 25n) .|. (l1 >> 7n)) : U32)
-  +l2 = (l1 .^. (l1 << 25n) : U32)
-  +l3 = (l2 .^. ((l2 >> 27n) .|. (h2 << 5n)) : U32)
-  +h3 = (h2 .^. (h2 >> 27n) : U32)
-  W{h3, l3}
-
-# the output of state s: s * 0x2545F4914F6CDD1D, the low 64 bits
-def out(s: W) -> W:
-  W{+h, +l} = s
-  W{(mulhi(l, 1332534557) + l * 625341585 + h * 1332534557 : U32),
-    (l * 1332534557 : U32)}
-
-# (o >> 11) % n, for n below 2^17: the 53-bit value's high 21 bits, then
-# its low 32 in two 16-bit steps, through Nat
-def below.of(+n: Nat, o: W) -> U32:
-  W{+h, +l} = o
-  +lo = ((l >> 11n) .|. (h << 21n) : U32)
-  +r1 = Nat.mod(U32.to_nat((h >> 11n : U32)), n)
-  +r2 = Nat.mod(Nat.add(Nat.mul(r1, 65536n), U32.to_nat((lo >> 16n : U32))), n)
-  U32.from_nat(Nat.mod(Nat.add(Nat.mul(r2, 65536n),
-    U32.to_nat((lo .&. 65535 : U32))), n))
-
-# rng.below(n) for the state s that rng.next() stepped to
-def below(+n: Nat, s: W) -> U32:
-  below.of(n, out(s))
-
-# The sales file, written into a byte array
-# -----------------------------------------
-
-# a byte array and the length written so far
-type Bf is Type:
-  Bf{a: Array<U32>, n: U32}
-
-def w.put(bw: Bf, +c: U32) -> Bf:
-  Bf{a, +n} = bw
-  Bf{Array.set(U32, a, n, c), (n + 1 : U32)}
-
-def w.str(s: String, bw: Bf) -> Bf:
-  match s:
-    case SNil{}:
-      bw
-    case SCon{Chr{+c}, t}:
-      w.str(t, w.put(bw, c))
-
-def ge(+x: U32, +y: U32) -> U32:
-  Bool.pick(U32, (x >= y : U32), 1, 0)
-
-# the number of decimal digits of x
-def ndig(+x: U32) -> U32:
-  (1 + ge(x, 10) + ge(x, 100) + ge(x, 1000) + ge(x, 10000) + ge(x, 100000)
-    + ge(x, 1000000) + ge(x, 10000000) + ge(x, 100000000)
-    + ge(x, 1000000000) : U32)
-
-# k digits of x, the last at i
-def w.dig(k: Nat, a: Array<U32>, +i: U32, +x: U32) -> Array<U32>:
-  match k:
-    case 0n:
-      a
-    case 1n+j:
-      w.dig(j, Array.set(U32, a, i, (48 + x % 10 : U32)), (i - 1 : U32),
-        (x / 10 : U32))
-
-# x in decimal
-def w.u32(bw: Bf, +x: U32) -> Bf:
-  Bf{a, +n} = bw
-  +d = ndig(x)
-  Bf{w.dig(U32.to_nat(d), a, (n + d - 1 : U32), x), (n + d : U32)}
-
-# x in two digits
-def w.pad2(bw: Bf, +x: U32) -> Bf:
-  w.put(w.put(bw, (48 + x / 10 : U32)), (48 + x % 10 : U32))
-
-def region(k: Nat) -> String:
-  match k:
-    case 0n:
-      "north"
-    case 1n+a:
-      match a:
-        case 0n:
-          "south"
-        case 1n+b:
-          match b:
-            case 0n:
-              "east"
-            case 1n+c:
-              match c:
-                case 0n:
-                  "west"
-                case 1n+d:
-                  "central"
-
-def product.hi(k: Nat) -> String:
-  match k:
-    case 0n:
-      "\"gizmo \"\"pro\"\"\""
-    case 1n+a:
-      match a:
-        case 0n:
-          "sprocket"
-        case 1n+b:
-          match b:
-            case 0n:
-              "flange"
-            case 1n+c:
-              "\"pipe, 2 m\""
-
-def product(k: Nat) -> String:
-  match k:
-    case 0n:
-      "widget"
-    case 1n+a:
-      match a:
-        case 0n:
-          "gadget"
-        case 1n+b:
-          match b:
-            case 0n:
-              "\"bolt, large\""
-            case 1n+c:
-              match c:
-                case 0n:
-                  "\"nut, small\""
-                case 1n+d:
-                  product.hi(d)
-
-# one row: 2026-MM-DD,region,product,quantity,euros.cents
-def w.row(bw: Bf, +month: U32, +day: U32, +r: U32, +p: U32, +q: U32,
-          +c: U32) -> Bf:
-  +cents = (99 + c : U32)
-  bw = w.put(w.put(w.put(w.put(w.put(bw, 50), 48), 50), 54), 45)
-  bw = w.pad2(bw, (month + 1 : U32))
-  bw = w.put(bw, 45)
-  bw = w.pad2(bw, (day + 1 : U32))
-  bw = w.put(bw, 44)
-  bw = w.str(region(U32.to_nat(r)), bw)
-  bw = w.put(bw, 44)
-  bw = w.str(product(U32.to_nat(p)), bw)
-  bw = w.put(bw, 44)
-  bw = w.u32(bw, (q + 1 : U32))
-  bw = w.put(bw, 44)
-  bw = w.u32(bw, (cents / 100 : U32))
-  bw = w.put(bw, 46)
-  bw = w.pad2(bw, (cents % 100 : U32))
-  w.put(bw, 10)
-
-# n rows, each drawing its six numbers in turn
-def gen(n: Nat, +s: W, bw: Bf) -> Bf:
-  match n:
-    case 0n:
-      bw
-    case 1n+p:
-      +s1 = step(s)
-      +s2 = step(s1)
-      +s3 = step(s2)
-      +s4 = step(s3)
-      +s5 = step(s4)
-      +s6 = step(s5)
-      gen(p, s6, w.row(bw, below(12n, s1), below(28n, s2), below(5n, s3),
-        below(8n, s4), below(50n, s5), below(99900n, s6)))
+import ../../tools/lib/byte-words/words.bend as W
+import ../../tools/lib/byte-words/io.bend as WIO
 
 # The groups
 # ----------
@@ -355,21 +174,21 @@ def field(fl: Nat, md: Mode, +p: U32, +e: U32, +o: U32, +n: U32,
       +q = U32.is_eq(c, 34) && (p < e : U32)
       +p2 = Bool.pick(U32, q, (p + 1 : U32), p)
       field(k, Bool.pick(Mode, q, Quoted{}, Plain{}), p2, e, o, n, fb,
-        Array.get(U32, tx, p2))
+        W.byte_at(tx, p2))
     case 1n+k Quoted{}:
       (tx, +c) = r
       +ins = (p < e : U32)
       +q = U32.is_eq(c, 34)
       field(k, Bool.pick(Mode, ins, Bool.pick(Mode, q, QEnd{}, Quoted{}), FDone{}),
         (p + 1 : U32), e, o, Bool.pick(U32, ins && Bool.not(q), (n + 1 : U32), n),
-        Array.set(U32, fb, (o + n : U32), c), Array.get(U32, tx, (p + 1 : U32)))
+        Array.set(U32, fb, (o + n : U32), c), W.byte_at(tx, (p + 1 : U32)))
     case 1n+k QEnd{}:
       (tx, +c) = r
       +two = U32.is_eq(c, 34) && (p < e : U32)
       +p2 = Bool.pick(U32, two, (p + 1 : U32), p)
       field(k, Bool.pick(Mode, two, Quoted{}, Plain{}), p2, e, o,
         Bool.pick(U32, two, (n + 1 : U32), n),
-        Array.set(U32, fb, (o + n : U32), c), Array.get(U32, tx, p2))
+        Array.set(U32, fb, (o + n : U32), c), W.byte_at(tx, p2))
     case 1n+k Plain{}:
       (tx, +c) = r
       +comma = U32.is_eq(c, 44)
@@ -379,13 +198,13 @@ def field(fl: Nat, md: Mode, +p: U32, +e: U32, +o: U32, +n: U32,
         (p + 1 : U32), p), (p + 1 : U32))
       field(k, Bool.pick(Mode, end, FDone{}, Plain{}), p2, e, o,
         Bool.pick(U32, end, n, (n + 1 : U32)),
-        Array.set(U32, fb, (o + n : U32), c), Array.get(U32, tx, p2))
+        Array.set(U32, fb, (o + n : U32), c), W.byte_at(tx, p2))
     case _ _:
       (tx, c) = r
       FR{tx, fb, p, n}
 
 def field.at(+p: U32, +e: U32, +o: U32, tx: Array<U32>, fb: Array<U32>) -> FR:
-  field(64n, Start{}, p, e, o, 0, fb, Array.get(U32, tx, p))
+  field(64n, Start{}, p, e, o, 0, fb, W.byte_at(tx, p))
 
 # the text and a position
 type TP is Type:
@@ -398,7 +217,7 @@ def skip(fl: Nat, nl: Bool, +p: U32, +e: U32, r: Array<U32> & U32) -> TP:
       (tx, +c) = r
       +go = (U32.is_eq(c, 10) || U32.is_eq(c, 13)) && (p < e : U32)
       +p2 = Bool.pick(U32, go, (p + 1 : U32), p)
-      skip(k, go, p2, e, Array.get(U32, tx, p2))
+      skip(k, go, p2, e, W.byte_at(tx, p2))
     case _ _:
       (tx, c) = r
       TP{tx, p}
@@ -493,7 +312,7 @@ def row.f5(ms: Array<Nat>, gs: Grp, +e: U32, +n1: U32, +n2: U32,
           +n3: U32, r: FR) -> RS:
   FR{tx, fb, +p, +n4} = r
   row.s(fb, ms, gs, e, n1, n2, n3, n4,
-    skip(64n, True{}, p, e, Array.get(U32, tx, p)))
+    skip(64n, True{}, p, e, W.byte_at(tx, p)))
 
 def row.f4(ms: Array<Nat>, gs: Grp, +e: U32, +n1: U32, +n2: U32,
           r: FR) -> RS:
@@ -531,7 +350,7 @@ def header(fl: Nat, nl: Bool, +p: U32, r: Array<U32> & U32) -> TP:
   match fl nl:
     case 1n+k False{}:
       (tx, +c) = r
-      header(k, U32.is_eq(c, 10), (p + 1 : U32), Array.get(U32, tx, (p + 1 : U32)))
+      header(k, U32.is_eq(c, 10), (p + 1 : U32), W.byte_at(tx, (p + 1 : U32)))
     case _ _:
       (tx, c) = r
       TP{tx, p}
@@ -657,18 +476,22 @@ def run.h(+e: U32, t: TP) -> String:
       Array.new(U32, 6n, 0), Array.new(Nat, 6n, 0n), 0}, p)))
 
 # the rows after the header's '\n'
-def run(bw: Bf) -> String:
-  Bf{tx, +e} = bw
-  run.h(e, header(U32.to_nat(e), False{}, 0, Array.get(U32, tx, 0)))
+def run(r: Array<U32> & U32) -> String:
+  (tx, +e) = r
+  run.h(e, header(U32.to_nat(e), False{}, 0, W.byte_at(tx, 0)))
 
-# the text's slots: a row is at most 44 bytes, so 48 a row, and the header
-def depth(+n: Nat) -> Nat:
-  (U32.log2(U32.from_nat((n * 48n + 64n : Nat))) + 1n : Nat)
+# argv[i]: IO.args() starts with the program's own path
+def arg(i: Nat, args: List<String>) -> String:
+  match i args:
+    case 0n x <> t:
+      x
+    case 1n+k x <> t:
+      arg(k, t)
+    case _ Nil{}:
+      ""
 
 def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
-    +n : Nat = Nat.mul(1000000n, List.length(&1, String, args))
-    IO.write(run(gen(n, W{0, 20261112},
-      w.str("date,region,product,quantity,price\n",
-        Bf{Array.new(U32, depth(n), 0), 0}))))
+    text : Array<U32> & U32 <- WIO.read(arg(1n, args))
+    IO.write(run(text))

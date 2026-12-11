@@ -70,10 +70,24 @@ Sizes. The `bend-runtime` programs run at the size their header calls big. The
 ports written for this repository (`perceus` and every suite after it in the table)
 take their size from `IO.args` (most multiply a base size by its length, which is
 1 with no arguments: the size `expected.txt` holds), so that no compiler
-sees a literal size and folds the work; run them with no arguments. They are sized
+sees a literal size and folds the work; run them with no arguments (but see input
+files below). They are sized
 to run for 0.5 to 3 s on one M4 thread (`kostya/bf` takes 5 s); each suite's README gives the upstream size
 next to the one used. The `osprey` ports use fixed sizes and run for a few
 milliseconds, so start-up (about 1 ms, 12M instructions) is a visible part of them.
+
+Input files. A program that reads files, as its reference does, has an
+`args.txt` beside it: its command-line arguments on one line, `$INPUTS` standing
+for its suite's input directory. Before the first such program of a suite,
+`run.py` runs `<suite>/inputs.sh DIR`, which makes the suite's files in `DIR`
+(`--inputs ROOT`, default `~/.cache/bend-benchmarks/inputs`, gives `DIR =
+ROOT/<suite>`; files already there are kept), and then runs the program with
+those arguments after `-RTS`. The files are not committed (calx's are about
+250 MB). Today only `calx/` has them (`csv`, `logs`, `wordcount`, `sort`,
+`hashmap`; see `calx/README.md`). By hand:
+
+    sh calx/inputs.sh /tmp/calx-in
+    ./x +RTS --threads 1 --gpu off -RTS /tmp/calx-in/words.txt   # calx/wordcount
 
 The parallel ports (`parallel-ml/`, `osprey/*/bend-par/`) are checked at 1 and at
 10 threads; `polybench/` and most other ports are sequential.

@@ -12,65 +12,102 @@ Not ported: `files` (2,000 files of 1 to 16 KB written into 20 folders, read bac
 removed with their folders). Bend's IO (Base on main f089c3da) opens, reads, writes and
 closes files, but has no way to make or remove a folder or to remove a file.
 
-Inputs. calx's programs read files that `bench/inputs.calx` makes from a seeded
-xorshift64* generator; a Bend program here takes no input file, so each port makes its
-input in the program with the same generator, seeds and formats (64-bit arithmetic on
-two `U32` halves), as `clbg/k-nucleotide` makes fasta's. `inputs.c` writes the same files
-at any size for the C references (`inputs csv|log|words|words-fixed N`, `inputs numbers
-N S DIR`). At calx's full sizes the C references print, on `inputs.c`'s files, exactly
-the output calx recorded (`bench/results/suite-linux.json`, sha256) for csv, logs,
-wordcount, sort, hashmap, text and objects. The Bend times include making the input;
-the C times do not (the C reads a file).
+Inputs. calx's programs `csv`, `logs`, `wordcount`, `sort` and `hashmap` read files
+that `bench/inputs.calx` makes from a seeded xorshift64* generator; `inputs.c` writes the
+same files at any size (`inputs csv|log|words|words-fixed N`, `inputs numbers N S DIR`),
+and at calx's full sizes the C references print, on `inputs.c`'s files, exactly the
+output calx recorded (`bench/results/suite-linux.json`, sha256) for csv, logs,
+wordcount, sort, hashmap, text and objects. The five Bend ports read the same files
+as their C references, named by the same arguments (`IO.args`, the C's `argv`; each
+program's `args.txt`), and parse them as the C does. `inputs.sh DIR` builds `inputs.c`
+and writes the files at calx's sizes (about 250 MB, not committed); `tools/run.py` runs
+it once into its inputs directory (`--inputs`, default
+`~/.cache/bend-benchmarks/inputs`, then `calx/`) and passes the paths from
+`args.txt` (see the top README's "Running"). By hand:
 
-Sizes come from the length of `IO.args` (1 with no arguments, as in the rest of the
-repository), so no compiler sees a literal size; run with no arguments. `expected.txt`
-is the C reference's output at the port's size (the float copy's for the parallel
-three), and every port prints it on bendlang/bend main 24cb8940 and on
-nicolas-abril/bend `opt/integration` aec01f25, at one thread and, for the parallel
-three, at ten.
+    sh calx/inputs.sh /tmp/calx-in
+    ./csv +RTS --threads 1 -RTS /tmp/calx-in/sales.csv
+    ./logs +RTS --threads 1 -RTS /tmp/calx-in/access.log
+    ./wordcount +RTS --threads 1 -RTS /tmp/calx-in/words.txt
+    ./sort +RTS --threads 1 -RTS /tmp/calx-in/numbers
+    ./hashmap +RTS --threads 1 -RTS /tmp/calx-in/numbers 2000000
+
+The ports read a file with bend2-libs' byte-words (`tools/lib/byte-words/`, a copy of
+nicolas-abril/bend2-libs @ ac0ea0f with its licence): `io.bend`'s `read` is a foreign C
+effect (with a JS twin) that reads the whole file into an `Array<U32>` in one step,
+four bytes a word, little-endian, with three spare zero words after them; `words.bend`'s
+`byte_at` reads a byte. Nothing beyond bendlang/bend main is needed. Reading takes 4 to
+21 ms of each program (the table's "read" column, measured alone). `text` and
+`objects` build their input in the program, as their C does, and the parallel three
+have none.
+
+Sizes. The five that read files take their size from the files (and `hashmap` its
+n from its second argument, as the C); `text` and `objects` from the length of
+`IO.args` (1 with no arguments, as in the rest of the repository), so no compiler sees
+a literal size; the parallel three likewise. `expected.txt` is the C reference's output
+at the port's size (the float copy's for the parallel three). Every port prints it on
+bendlang/bend main 24cb8940 and on nicolas-abril/bend `opt/integration` (aec01f25; the
+five that read files rechecked on 03b67027 after the change to reading), at one thread
+and, for the parallel three, at ten.
 
 Data structures. The owner's rule for these ports: where the C's work is on an
 array, the Bend port works on a Bend `Array` (the C's representation is otherwise a
-mix of arrays and structs, and records stay Bend datatypes). So the buffers the C
-scans and splits (csv, logs, text, wordcount, hashmap's and sort's strings) are
+mix of arrays and structs, and records stay Bend datatypes). So the files the C reads
+into a buffer and scans (csv, logs, wordcount, hashmap's and sort's) are the
+`Array<U32>` byte-words reads them into, four bytes a word, little-endian, each byte
+read with `byte_at` (a word read, a shift and a mask), and sort's and hashmap's 64-bit
+numbers are that array's word pairs as the file has them (low half at 2i, high at
+2i + 1); a C string is a run of those bytes with an explicit length or, where the C
+relies on it (sort, hashmap), a 0 after it (the `\n`s made 0s by a read-modify-write
+of their word). Unpacking each file once into a byte a slot instead was measured: it
+costs 18 to 40 ms and saves about as much in the scans (csv 0.192 s, logs 0.286 s,
+wordcount 0.171 s on main, against 0.200, 0.293 and 0.173 packed) but takes about
+three times the memory (377, 797, 399 MB), so the ports stay on the packed words. The
+buffers the C builds (text's three, csv's field buffers, logs' folded path) are
 `Array<U32>`s holding a byte a slot (the representation of
-`parallel-ml/ocaml-mandelbrot`'s and `parmandel`'s bitmaps); a C string is a run of
-those bytes with an explicit length or, where the C relies on it (sort, hashmap), a
-0 after it; the C's hand-written hash tables are the same open-addressing tables on
+`parallel-ml/ocaml-mandelbrot`'s and `parmandel`'s bitmaps); the C's hand-written hash tables are the same open-addressing tables on
 arrays, with the same hash (FNV-1a's low 32 bits give the C's slots, see `hashmap`);
 the arrays sort.c hands to `qsort` are sorted by a bottom-up merge sort written in the
 port (macOS's `qsort` is not a merge sort). Small arrays of structs that are not the
 measured work (csv's 40 groups, logs' methods and paths, wordcount's top list) are
 read out into lists at the end and sorted with Base's `List.sort`, a merge sort, as
 noted per program; `objects` keeps its records, names and value lists as datatypes
-(see there). A byte in a 32-bit slot takes four times the C's memory.
+(see there). A byte in a 32-bit slot takes four times the C's memory; a packed file
+the same as the C's buffer.
 
 Times: one M4 core, seconds, the second of two runs, through `tools/heavy.sh` and
-`/usr/bin/time -l` (real); Bend built with `cc -std=c11 -O3`, run with
+`/usr/bin/time -l` (real; the five that read files: `hyperfine -N --warmup 1 --runs
+1`, on the same files as the C); Bend built with `cc -std=c11 -O3`, run with
 `+RTS --threads 1 --gpu off -RTS`; the C references with `cc -O3` (the parallel ones'
 `float` copies with Homebrew clang `-O3 -ffp-contract=off -fopenmp`). For the
-parallel three, after the slash: ten threads. The last column is the first ports'
+parallel three, after the slash: ten threads. "read" is a program that only reads
+the port's files with byte-words (start-up included). "made in the program" is the
+array ports before they read files (b77eab0, main 24cb8940 / integration aec01f25),
+their times including making the input. The last column is the first ports'
 (631ffeb, Lists and Base `String`, `Map`, `Set` and `List.sort`), main / integration
 (0ddff6d2), at the size they ran.
 
-| program | core | size (calx's) | Bend main | Bend opt/integration | C reference | list ports (631ffeb) |
-|---|---|---|---:|---:|---:|---|
-| `csv` | yes | 1,000,000 rows (the same) | 0.15 | 0.14 | 0.15 | 0.80 / wrong output |
-| `logs` | yes | 1,000,000 lines (the same) | 0.37 | 0.32 | 0.13 | 1.90 / 0.89 at 400,000 |
-| `text` | yes | 1,000,000 lines (the same) | 0.14 | 0.14 | 0.15 | 0.96 / 0.50 at 400,000 |
-| `objects` | yes | 20 rounds of 200,000 (the same) | 0.78 | 0.23 | 0.38 | unchanged |
-| `hashmap` | no | 2,000,000 integer keys, 500,000 strings (the same) | 0.44 | 0.42 | 0.31 | 0.97 / 0.58 |
-| `sort` | no | 5,000,000 integers and doubles, 1,000,000 strings (the same) | 1.28 | 1.24 | 1.04 | 1.19 / 0.75 at 400,000 and 80,000 |
-| `wordcount` | no | 5,000,000 words (the same) | 0.55 | 0.56 | 0.10 | 1.07 / 1.00 at 1,000,000 |
+| program | core | size (calx's) | read | Bend main | Bend opt/integration | C reference | made in the program (b77eab0) | list ports (631ffeb) |
+|---|---|---|---:|---:|---:|---:|---|---|
+| `csv` | yes | 1,000,000 rows, 37 MB (the same) | 0.009 | 0.200 | 0.197 | 0.156 | 0.15 / 0.14 | 0.80 / wrong output |
+| `logs` | yes | 1,000,000 lines, 114 MB (the same) | 0.021 | 0.293 | 0.293 | 0.139 | 0.37 / 0.32 | 1.90 / 0.89 at 400,000 |
+| `text` | yes | 1,000,000 lines (the same) | | 0.14 | 0.14 | 0.15 | | 0.96 / 0.50 at 400,000 |
+| `objects` | yes | 20 rounds of 200,000 (the same) | | 0.78 | 0.23 | 0.38 | | unchanged |
+| `hashmap` | no | 2,000,000 integer keys, 500,000 strings, 53 MB read (the same) | 0.013 | 0.350 | 0.336 | 0.275 | 0.44 / 0.42 | 0.97 / 0.58 |
+| `sort` | no | 5,000,000 integers and doubles, 1,000,000 strings, 93 MB (the same) | 0.022 | 1.276 | 1.227 | 1.041 | 1.28 / 1.24 | 1.19 / 0.75 at 400,000 and 80,000 |
+| `wordcount` | no | 5,000,000 words, 45 MB (the same) | 0.010 | 0.173 | 0.169 | 0.103 | 0.55 / 0.56 | 1.07 / 1.00 at 1,000,000 |
 | `parmandel` | no | 6,000 by 6,000 (the same) | 1.23 / 0.26 | 1.22 / 0.25 | 1.22 / 0.24 | unchanged |
 | `parspectral` | no | n = 5,500 (the same) | 0.76 / 0.13 | 0.70 / 0.12 | 0.78 / 0.16 | unchanged |
 | `parsum` | no | 1,024,000,000 strips (2,000,000,000) | 0.60 / 0.09 | 0.59 / 0.09 | 0.59 / 0.10 | unchanged |
 
-The Bend times include making the input (csv's alone takes about 0.06 s); the C's do
-not. Peak memory on main: `logs` 520 MB (C 122 MB), `wordcount` 525 MB (48 MB), `text`
-386 MB (78 MB), `sort` 330 MB (100 MB), `hashmap` 310 MB (272 MB), `csv` 258 MB
-(37 MB), `objects` 124 MB (37 MB); the list ports took up to 1.1 GB at their smaller
-sizes. The list ports are not kept beside the array ones: a program's directory has
+`csv` reading its file (0.200 s) is slower than it was making the file in the program
+(0.15 s, of which making the file about 0.06 s), with fewer instructions (2.52G
+against 2.93G) but more cycles (0.79G against 0.63G); not looked into (a code
+placement effect is likely; the unpacked variant above runs the same). Peak memory
+on main: `sort` 328 MB (C 105 MB), `hashmap` 279 MB (285 MB), `logs` 261 MB (128 MB),
+`wordcount` 130 MB (50 MB), `csv` 108 MB (39 MB), `text` 386 MB (78 MB), `objects`
+124 MB (37 MB); the ports that made their input took up to 525 MB, the list ports up
+to 1.1 GB at their smaller sizes. The list ports are not kept beside the array ones: a program's directory has
 one `expected.txt`, so a kept `list.bend` would have to run at the new sizes (5 to 15
 times the array port's time and up to a few GB), and what they measured (Base's
 `String`, `Map`, `Set` and `List.sort`) is in git at 631ffeb and in the column above.
@@ -91,51 +128,53 @@ in the parallel three and exact integers elsewhere.
 
 ## csv
 
-Follows `csv.c`. Generates calx's sales file (`inputs.calx`'s `sales`, seed 20261112,
-header included) in an `Array<U32>`, a byte a slot (2^26 slots), as the C reads the
-file into a byte buffer. Reads each row's five fields by hand into field buffers as the
-C's `field()` does (a `"` at a field's start opens quotes, `""` inside them is one `"`,
-a lone `"` closes them; line ends after the row are skipped), joins region and product
+Follows `csv.c`. Reads the file named by its argument (calx's sales file,
+`inputs.calx`'s `sales`, seed 20261112, header included) with byte-words into an
+`Array<U32>`, four bytes a word, as the C reads it into a byte buffer. Skips the
+header to its `\n`, reads each row's five fields by hand into field buffers as the C's
+`field()` does (a `"` at a field's start opens quotes, `""` inside them is one `"`, a
+lone `"` closes them; line ends after the row are skipped), joins region and product
 into the key buffer (the C's `snprintf("%s|%s")`), and sums rows, quantity and revenue
 per key in arrays searched in order (the C's array of 64 `Group`s: key bytes, 128 a
 group, key lengths, rows, quantity, revenue) and revenue by month in an `Array<Nat>`.
 Prints `key|rows|quantity|revenue` per group sorted by key, then `month m revenue`.
 
-Size: 1,000,000 rows, calx's size.
+Size: 1,000,000 rows (`inputs csv 1000000`, 37 MB), calx's size.
 
 Deviations:
 - Prices are read as whole cents (every price in the file has two decimals) and the
   revenue summed exactly in `Nat` cents, not in doubles; at this size the C's `%.2f`
   of its double sums prints the same digits.
-- The six field buffers are slots 0, 64, ..., 320 of one `Array<U32>` (the C: six
-  `char` arrays); their length caps never bind on this file and are not checked.
+- The six field buffers are slots 0, 64, ..., 320 of one `Array<U32>`, a byte a slot
+  (the C: six `char` arrays); their length caps never bind on this file and are not
+  checked.
 - A key match compares lengths, then bytes (the C: `strcmp`).
 - The 40 groups are read out into a list at the end and sorted with Base's
   `List.sort` (the C: `qsort` on the array); 40 elements, too few to matter.
-- The input is generated in the program; a `\r` is handled as in the C (the
-  generator writes none).
+- A `\r` is handled as in the C (the file has none).
 
 expected.txt: `csv.c` on `inputs csv 1000000` (calx's file: the output's sha256 is the
 one calx recorded).
 
 ## logs
 
-Follows `logs.c`. Generates calx's access log (`access_log`, seed 1112, every draw in
-calx's order) in an `Array<U32>`, a byte a slot (128 slots a line: a line is at most
-139 bytes, 114 on average), and takes each line apart as the C does, with a
-`memchr`-style search for each landmark: the line's `\n`; the address up to the first
-space; the hour from the two digits after the next `:`; the request between the next
-two `"` (the method up to its space, the path up to the next space or a `?`, its last
-`/` found from the end, an all-digit last segment folded to `{id}` in a copy, the C's
-`folded[128]`); the status after the spaces and the size after the next space.
-Requests are counted by status (`Array<U32>`, the C's `statuses[600]`) and by hour
-(requests and bytes, arrays); methods and paths go in arrays of names (64 bytes a
-name), lengths, requests and bytes searched in order (the C's `Count` arrays); the
-distinct addresses go in an open-addressing set on arrays (key start + 1 and length a
-slot, 1,024 slots to start, FNV-1a, doubled at half full), as the C writes it. Prints
-the C's lines in its order.
+Follows `logs.c`. Reads the access log named by its argument (calx's `access_log`,
+seed 1112) with byte-words into an `Array<U32>`, four bytes a word, and takes each line
+apart as the C does, with a `memchr`-style search for each landmark: the line's `\n`;
+the address up to the first space; the hour from the two digits after the next `:`;
+the request between the next two `"` (the method up to its space, the path up to the
+next space or a `?`, its last `/` found from the end, an all-digit last segment folded
+to `{id}` in a copy, the C's `folded[128]`, a byte a slot); the status after the
+spaces and the size after the next space. Requests are counted by status
+(`Array<U32>`, the C's `statuses[600]`) and by hour (requests and bytes, arrays);
+methods and paths go in arrays of names (64 bytes a name), lengths, requests and bytes
+searched in order (the C's `Count` arrays; a name is compared with the text's bytes
+for a method, the folded copy's for a path); the distinct addresses go in an
+open-addressing set on arrays (key start + 1 and length a slot, 1,024 slots to start,
+FNV-1a, doubled at half full), as the C writes it. Prints the C's lines in its order.
 
-Size: 1,000,000 lines, calx's size (the list port ran 400,000).
+Size: 1,000,000 lines (`inputs log 1000000`, 114 MB), calx's size (the list port ran
+400,000).
 
 Deviations:
 - The set's keys point into the text (start and length); the C `malloc`s a copy of
@@ -143,7 +182,6 @@ Deviations:
 - Method and path names compare lengths, then bytes (the C: `strlen` and `memcmp`).
 - The methods and paths are read out into lists at the end and sorted with Base's
   `List.sort` (the C: `qsort`); 4 methods and a dozen paths.
-- About 520 MB resident (four bytes a text byte).
 
 expected.txt: `logs.c` on `inputs log 1000000`.
 
@@ -208,88 +246,92 @@ expected.txt: `objects.c` at 20 200000 (the same as calx's recorded output hash)
 
 ## wordcount
 
-Follows `wordcount.c`. Generates calx's text (`words`, seed 777: a vocabulary of 50,000
-made-up words, their letters in an `Array<U32>` at 16 a word and their lengths in
-another, then n words drawn by Zipf's law with calx's binary search, 17 probes of an
-`Array<Nat>`; one word in 10 capitalized, one in 20 each followed by `.`, `,` or `'s`,
-twelve to a line) as bytes in an `Array<U32>`, a byte a slot, grown by doubling from
-2^20 slots when a word might not fit. Then, as the C: lowercases it in place, splits it
-into runs of ASCII letters (so `'s` counts as the word `s`), and counts them in an
+Follows `wordcount.c`. Reads the text named by its argument (calx's `words`, seed 777:
+a vocabulary of 50,000 made-up words drawn by Zipf's law, one word in 10 capitalized,
+one in 20 each followed by `.`, `,` or `'s`, twelve to a line) with byte-words into an
+`Array<U32>`, four bytes a word. Then, as the C: lowercases it in place, splits it into
+runs of ASCII letters (so `'s` counts as the word `s`), and counts them in an
 open-addressing table on three `Array<U32>`s (the C's `Slot`: the word's start + 1 in
 the text, its length, its count; 1,024 slots to start, FNV-1a, linear probing, keys
 compared by length then bytes, doubled at half full). Prints `words`, `distinct` and
 the 20 most common, ties by the word.
 
-Size: 5,000,000 words, calx's size (the list port ran 1,000,000; the text is 44.7 MB).
+Size: 5,000,000 words (`inputs words 5000000`, 44.7 MB), calx's size (the list port
+ran 1,000,000).
 
 Deviations:
-- The Zipf draw is in 43-bit fixed point instead of f64: term r of the harmonic sum
-  is 2^43 / (r + 1) rounded to nearest, cum[r] the running sum, and a draw
-  u = next() >> 11 maps to x = floor(u * total / 2^53), the product exact in 16-bit
-  digits on `Nat` (`inputs words-fixed`). At 5,000,000 words, `inputs words` (calx's
-  f64 draw) and `words-fixed` write the same bytes, so the text is calx's.
+- The lowercasing goes a word (four bytes) at a time, branch-free: a byte's low seven
+  bits plus 63 reach bit 7 from `A` up, plus 37 from `[` up, and bytes from 128 are
+  kept (the C: a byte at a time, `A` to `Z`). The same bytes come out.
 - The hash is FNV-1a 64's low 32 bits, which give the C's slots (see `hashmap`).
 - The ranking: the table's words are read out into a list of (word, count) records
   and sorted with Base's `List.sort` (the C: copies the slots into an array and
   `qsort`s it); 48,556 entries.
 
-expected.txt: `wordcount.c` on `inputs words-fixed 5000000`.
+expected.txt: `wordcount.c` on `inputs words-fixed 5000000`, which at this size writes
+the same bytes as `inputs words` (calx's f64 Zipf draw; `words-fixed` is the
+fixed-point draw the earlier port, which made its text in the program, used).
 
 ## sort
 
-Follows `sort.c`: N 63-bit integers, N doubles in [0, 1e6) and S strings of 8 to 16
-lowercase letters (`numbers`, seed 5150: an integer and a double per index, then the
-strings), each array sorted, and the elements at k * len / 10 (k = 0 .. 10, the last
-clamped) printed as `%lld %.6f %s`. The integers and the doubles are each an
-`Array<U32>` (an element's high and low halves at 2i and 2i + 1); the strings are
-bytes in one `Array<U32>`, a byte a slot, each ended by a 0 (sort.c's strings.txt
-once its `\n`s are 0s), and `strs` an `Array<U32>` of where each starts (the C's
-`char **`). Each array is sorted by a bottom-up merge sort written in the port (runs
-of 1, 2, 4, ... merged into a second array, the two swapped each pass); the strings'
-merge compares as `strcmp` does, byte by byte up to a difference or a 0.
+Follows `sort.c`: reads `DIR/ints.bin` (N 64-bit integers), `DIR/floats.bin` (N
+doubles) and `DIR/strings.txt` (a string a line), DIR its argument (calx's `numbers`,
+seed 5150), each with byte-words into an `Array<U32>`, four bytes a word; sorts the
+three arrays and prints the elements at k * len / 10 (k = 0 .. 10, the last clamped)
+as `%lld %.6f %s`. The integers and the doubles are their files' arrays as read: an
+element's low and high halves at words 2i and 2i + 1. The strings are split as the C
+splits them (each `\n` made a 0, a 0 byte ending the text, `strs`, an `Array<U32>` of
+where each starts, grown by doubling from 1,024 as the C's `char **`). Each array is
+sorted by a bottom-up merge sort written in the port (runs of 1, 2, 4, ... merged into
+a second array, the two swapped each pass); the numbers compare as `int64_t` and
+`double` do, through a key made in the comparison (the high half's sign bit flipped,
+and, for a double whose sign bit is set, every bit flipped); the strings' merge
+compares as `strcmp` does, byte by byte up to a difference or a 0.
 
-Size: N = 5,000,000, S = 1,000,000, calx's sizes (the list port ran 400,000 and
-80,000).
+Size: N = 5,000,000, 1,000,000 strings (`inputs numbers 5000000 1000000`, 93 MB),
+calx's sizes (the list port ran 400,000 and 80,000).
 
 Deviations:
 - The sort is a merge sort; the C calls `qsort` (on macOS not a merge sort), so the
   number of comparisons differs. The output is the same: equal elements are equal.
-- 64-bit values are pairs of `U32` halves; the generator's 64-bit multiply is built
-  from 16-bit partial products.
-- Bend has no f64: each double is kept as m = next() >> 11, the 53-bit integer it is
-  m / 2^53 * 1e6 of, so sorting by m is the doubles' order; `%.6f` is computed exactly
-  with 16-bit limbs on `Nat` (m * 10^6 rounded to 53 bits, ties to even, then to six
-  decimals, ties to even), so the output is the C's digit for digit.
-- The text array has room for 17 bytes a string (16 letters and the 0).
+  A -0 sorts before a 0 (the C: equal, so in no set order); no NaN is ordered.
+- `%.6f` is computed exactly from the double's bits with 16-bit limbs on `Nat`
+  (significand M and exponent: M * 10^6 / 2^k rounded to an integer, ties to even, as
+  printf rounds), so the output is the C's digit for digit; it is exact while that
+  integer fits `Nat`'s compiled 48 bits (|x| below about 2.8e8; calx's doubles are
+  below 10^6), and an inf or a NaN is not printed as the C does.
+- 64-bit values are pairs of `U32` halves; `%lld` of a negative prints its two's
+  complement's magnitude after a `-`.
 
 expected.txt: `sort.c` on `inputs numbers 5000000 1000000`.
 
 ## hashmap
 
-Follows `hashmap.c`: open addressing with linear probing, doubled at half full. An
-integer map: n keys (the first n integers) inserted with their index, the first 2n
-looked up (the second half missing) and the values found summed, every other key of
-the first n removed (a tombstone), the first n looked up again and the values left
-summed. A string map: the first half of the strings inserted with their index, all
-looked up. Prints the `inserted`, `found`, `left` and `strings` lines.
+Follows `hashmap.c`: open addressing with linear probing, doubled at half full. Reads
+`DIR/ints.bin` and, after the integer map's passes, `DIR/strings.txt`, DIR its first
+argument and n its second (`atol`), each with byte-words into an `Array<U32>`, four
+bytes a word. An integer map: n keys (the file's first n integers) inserted with their
+index, the first 2n looked up (the second half missing) and the values found summed,
+every other key of the first n removed (a tombstone), the first n looked up again and
+the values left summed. A string map: the first half of the lines inserted with their
+index, all looked up. Prints the `inserted`, `found`, `left` and `strings` lines.
 
-Size: n = 2,000,000 on 5,000,000 integers and 1,000,000 strings, calx's size.
+Size: n = 2,000,000 on 5,000,000 integers and 1,000,000 strings (`inputs numbers
+5000000 1000000`, args `DIR 2000000`), calx's size.
 
-Data: integer slots are four `U32` cells of one array (state, key high, key low,
-value), like the C's struct, 16 slots to start. The strings are bytes in one
-`Array<U32>`, a byte a slot, each ended by a 0 (hashmap.c reads strings.txt and turns
-each `\n` into a 0; room for 17 bytes a string), and `words` is an `Array<U32>` of
-their offsets; lengths are found by scanning to the 0, as `strlen` does. The string
-map is three `Array<U32>`s for the C's slot fields: the key (its offset in the text
-plus 1, 0 for an empty slot), its length and its value; a key matches when its length
-and then its bytes are equal (memcmp), and growing rehashes each key to the first
-empty slot from its home.
+Data: a key is the file's word pair (low half at 2i, high at 2i + 1 of ints.bin's
+array). Integer slots are four `U32` cells of one array (state, key high, key low,
+value), like the C's struct, 16 slots to start. The strings are split as the C splits
+them (each `\n` made a 0, `words` an `Array<U32>` of where each starts, grown by
+doubling from 1,024); lengths are found by scanning to the 0, as `strlen` does. The
+string map is three `Array<U32>`s for the C's slot fields: the key (its offset in the
+text plus 1, 0 for an empty slot), its length and its value; a key matches when its
+length and then its bytes are equal (memcmp), and growing rehashes each key to the
+first empty slot from its home.
 
 Deviations:
-- Only the first 2n integers are stored; the other draws are made and dropped, so the
-  strings come out the same.
-- Keys are `(hi, lo)` `U32` pairs; `home()` (bits 32 and up of the low 64 bits of
-  key * 0x9E3779B97F4A7C15) is computed exactly from 32-bit pieces.
+- `home()` (bits 32 and up of the low 64 bits of key * 0x9E3779B97F4A7C15) is computed
+  exactly from 32-bit pieces.
 - The string hash is FNV-1a 64's low 32 bits (offset 0x84222325, prime 435): the low
   bits of the 64-bit hash depend only on those of the offset and the prime, and the
   table mask is below 2^32, so every slot is the C's.

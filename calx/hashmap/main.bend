@@ -1,31 +1,105 @@
 # Origin: written for this repository (nicolas-abril/bend-benchmarks).
-# A Bend port of ellipog/calx @ 662de4a008, bench/suite/hashmap/hashmap.c,
-# its input generated in the program by bench/inputs.calx's numbers
-# generator; deviations in calx/README.md.
+# A Bend port of ellipog/calx @ 662de4a008, bench/suite/hashmap/hashmap.c;
+# deviations in calx/README.md.
 # Licence: MIT (LICENSES/calx-MIT, for the program it ports).
 #
-# hashmap: hashmap.c's two open-addressing hash maps, linear probing, doubled
-# at half full. An integer map: n keys (the first n of the numbers input's
-# 63-bit integers) inserted with their index as value, the first 2n looked
-# up (half of them missing), every other key of the first n removed (a
-# tombstone), the first n looked up again and the values left summed. A
-# string map (FNV-1a): the first half of the input's strings inserted with
-# their index, all of them looked up. Prints `inserted`, `found`, `left` and
-# `strings` lines as hashmap.c does. n = 2,000,000 times the length of IO.args,
-# the input 5n / 2 integers and n / 2 strings (calx's size: n = 2,000,000 on 5,000,000
-# and 1,000,000). A 64-bit key is its high and low U32 halves. The strings
-# are bytes in one Array<U32> (one a slot, each ended by a 0, as hashmap.c
-# reads strings.txt), words[i] their offsets; the string map's slots are
-# three arrays (key offset, length, value), keys pointing into the text.
+# hashmap: hashmap.c's two open-addressing hash maps, linear probing,
+# doubled at half full. An integer map: n keys (the first n 64-bit
+# integers of DIR/ints.bin) inserted with their index as value, the first
+# 2n looked up (half of them missing), every other key of the first n
+# removed (a tombstone), the first n looked up again and the values left
+# summed. A string map (FNV-1a): the first half of DIR/strings.txt's lines
+# inserted with their index, all of them looked up. Prints `inserted`,
+# `found`, `left` and `strings` lines as hashmap.c does. The files are read
+# with byte-words (four bytes a word, little-endian), so a 64-bit key is
+# the low and high U32 halves at words 2i and 2i + 1 of ints.bin's array,
+# and the strings are strings.txt's bytes, each '\n' made a 0 as
+# hashmap.c does, words[i] their offsets; the string map's slots are three
+# arrays (key offset, length, value), keys pointing into the text.
+# Usage, as hashmap.c: hashmap DIR N (calx: N = 2000000 on
+# inputs numbers 5000000 1000000 DIR).
 
 import Base
+import ../../tools/lib/byte-words/words.bend as W
+import ../../tools/lib/byte-words/io.bend as WIO
 
 # A 64-bit word: its high and low halves
 type W is Data:
   W{hi: U32, lo: U32}
 
-# The generator: xorshift64*
-# ---------------------------
+# The lines of strings.txt, as the C splits them (strchr for each '\n',
+# made a 0; a 0 byte ends the text): offs[i] where line i starts (the C's
+# char *[], grown by doubling from 1,024) and how many there are. st: 1 at
+# a line's start, 0 inside one, 2 once a 0 byte was met
+type LS is Type:
+  LS{tx: Array<U32>, offs: Array<U32>, cap: U32, n: U32, st: U32}
+
+def ocopy(c: Nat, +i: U32, dst: Array<U32>, r: Array<U32> & U32) -> Array<U32>:
+  match c:
+    case 0n:
+      (src, x) = r
+      dst
+    case 1n+q:
+      (src, +x) = r
+      ocopy(q, (i + 1 : U32), Array.set(U32, dst, i, x), Array.get(U32, src, (i + 1 : U32)))
+
+# offs[n] = i, offs doubled first when full
+def opush(full: Bool, +i: U32, s: LS) -> LS:
+  match full:
+    case True{}:
+      LS{tx, offs, +cap, +n, +st} = s
+      LS{tx, Array.set(U32, ocopy(U32.to_nat(n), 0,
+        Array.new(U32, (U32.log2(cap) + 1n : Nat), 0), Array.get(U32, offs, 0)), n, i),
+        (2 * cap : U32), (n + 1 : U32), st}
+    case False{}:
+      LS{tx, offs, +cap, +n, +st} = s
+      LS{tx, Array.set(U32, offs, n, i), cap, (n + 1 : U32), st}
+
+def lpush(go: Bool, +i: U32, s: LS) -> LS:
+  match go:
+    case True{}:
+      LS{tx, offs, +cap, +n, +st} = s
+      opush(U32.is_eq(n, cap), i, LS{tx, offs, cap, n, st})
+    case False{}:
+      s
+
+# byte i made a 0: its word read, the byte cleared, written back
+def put0.w(+q: U32, +sh: U32, r: Array<U32> & U32) -> Array<U32>:
+  (a, +w) = r
+  Array.set(U32, a, q, (w .&. (U32.shln(255, U32.to_nat(sh)) .^. 4294967295) : U32))
+
+def put0(nl: Bool, tx: Array<U32>, +i: U32) -> Array<U32>:
+  match nl:
+    case True{}:
+      put0.w((i >> 2n : U32), ((i .&. 3) << 3n : U32), Array.get(U32, tx, (i >> 2n : U32)))
+    case False{}:
+      tx
+
+# byte i, c: a line starts at it if the last was a '\n'; a '\n' becomes 0
+def lstep.c(+i: U32, offs: Array<U32>, +cap: U32, +n: U32, +st: U32,
+            r: Array<U32> & U32) -> LS:
+  (tx, +c) = r
+  +stop = U32.is_eq(st, 2) || U32.is_zero(c)
+  +nl = U32.is_eq(c, 10)
+  lpush(Bool.not(stop) && U32.is_eq(st, 1), i,
+    LS{put0(nl, tx, i), offs, cap, n,
+      Bool.pick(U32, stop, 2, Bool.pick(U32, nl, 1, 0))})
+
+def lstep(+i: U32, s: LS) -> LS:
+  LS{tx, offs, +cap, +n, +st} = s
+  lstep.c(i, offs, cap, n, st, W.byte_at(tx, i))
+
+def lines.go(f: Nat, +i: U32, s: LS) -> LS:
+  match f:
+    case 0n:
+      s
+    case 1n+q:
+      lines.go(q, (i + 1 : U32), lstep(i, s))
+
+# the text's size bytes split
+def lines.of(r: Array<U32> & U32) -> LS:
+  (tx, +size) = r
+  lines.go(U32.to_nat(size), 0, LS{tx, Array.new(U32, 10n, 0), 1024, 0, 1})
 
 # the high half of a 32 x 32-bit product, from 16-bit halves
 def mulhi(+a: U32, +b: U32) -> U32:
@@ -37,105 +111,6 @@ def mulhi(+a: U32, +b: U32) -> U32:
   +p10 = (a1 * b0 : U32)
   +mid = (((a0 * b0 : U32) >> 16n) + (p01 .&. 65535) + (p10 .&. 65535) : U32)
   (a1 * b1 + (p01 >> 16n) + (p10 >> 16n) + (mid >> 16n) : U32)
-
-# the state's three xor-shifts: s ^= s >> 12; s ^= s << 25; s ^= s >> 27
-def step(s: W) -> W:
-  W{+h0, +l0} = s
-  +l1 = (l0 .^. ((l0 >> 12n) .|. (h0 << 20n)) : U32)
-  +h1 = (h0 .^. (h0 >> 12n) : U32)
-  +h2 = (h1 .^. ((h1 << 25n) .|. (l1 >> 7n)) : U32)
-  +l2 = (l1 .^. (l1 << 25n) : U32)
-  +l3 = (l2 .^. ((l2 >> 27n) .|. (h2 << 5n)) : U32)
-  +h3 = (h2 .^. (h2 >> 27n) : U32)
-  W{h3, l3}
-
-# the output for a stepped state: the state times 0x2545F4914F6CDD1D
-def out(s: W) -> W:
-  W{+h, +l} = s
-  W{(mulhi(l, 1332534557) + l * 625341585 + h * 1332534557 : U32),
-    (l * 1332534557 : U32)}
-
-def shr11(x: W) -> W:
-  W{+h, +l} = x
-  W{(h >> 11n : U32), ((l >> 11n) .|. (h << 21n) : U32)}
-
-# below(n) = (next >> 11) % n, for n < 2^16: the 53-bit value's high part
-# times 2^32 mod n, plus its low part, mod n
-def below.go(x: W, +n: U32) -> U32:
-  W{+h, +l} = x
-  (((h % n) * ((0 - n) % n) + l % n) % n : U32)
-
-def below(o: W, +n: U32) -> U32:
-  below.go(shr11(o), n)
-
-# The input
-# ---------
-
-type GI is Type:
-  GI{s: W, ints: Array<U32>}
-
-# x >> 1, stored at 2i (high half) and 2i + 1 (low half)
-def store(ints: Array<U32>, +i: U32, x: W) -> Array<U32>:
-  W{+h, +l} = x
-  Array.set(U32, Array.set(U32, ints, (2 * i : U32), (h >> 1n : U32)),
-    (2 * i + 1 : U32), ((l >> 1n) .|. (h << 31n) : U32))
-
-# the integers at 0 .. c - 1 (next >> 1), each followed by a double's
-# draw, unused
-def gen(c: Nat, +i: U32, s: W, ints: Array<U32>) -> GI:
-  match c:
-    case 0n:
-      GI{s, ints}
-    case 1n+p:
-      +t1 = step(s)
-      gen(p, (i + 1 : U32), step(t1), store(ints, i, out(t1)))
-
-# c draws, unused
-def skip(c: Nat, s: W) -> W:
-  match c:
-    case 0n:
-      s
-    case 1n+p:
-      skip(p, step(s))
-
-# The strings, as strings.txt holds them once hashmap.c has read it: the
-# bytes of each, one per slot of tx, followed by a 0 (the C's '\n' made a
-# 0), and words[i] the offset of string i in tx (the C's char *words[])
-
-type SW is Type:
-  SW{s: W, tx: Array<U32>}
-
-# k letters, each 'a' + below(26), written at p .., then the 0
-def letters(k: Nat, s: W, tx: Array<U32>, +p: U32) -> SW:
-  match k:
-    case 0n:
-      SW{s, Array.set(U32, tx, p, 0)}
-    case 1n+q:
-      +t = step(s)
-      letters(q, t, Array.set(U32, tx, p, (97 + below(out(t), 26) : U32)),
-        (p + 1 : U32))
-
-type SG is Type:
-  SG{s: W, tx: Array<U32>, ws: Array<U32>, p: U32}
-
-def strs.put(ws: Array<U32>, +i: U32, +p: U32, +k: U32, r: SW) -> SG:
-  SW{s, tx} = r
-  SG{s, tx, Array.set(U32, ws, i, p), (p + k + 1 : U32)}
-
-# string i: its length, 8 + below(9), then its letters, at p
-def strs.one(g: SG, +i: U32) -> SG:
-  SG{s, tx, ws, +p} = g
-  +t = step(s)
-  +k = (8 + below(out(t), 9) : U32)
-  strs.put(ws, i, p, k, letters(U32.to_nat(k), t, tx, p))
-
-# strings i .. i + c - 1
-def strs(c: Nat, +i: U32, g: SG) -> SG:
-  match c:
-    case 0n:
-      g
-    case 1n+q:
-      strs(q, (i + 1 : U32), strs.one(g, i))
 
 # The integer map
 # ---------------
@@ -332,7 +307,7 @@ def find(m: IM, +kh: U32, +kl: U32) -> Fd:
   IM{a, +cap, +len, +used} = m
   find.at(cap, len, used, search(a, cap, kh, kl))
 
-# The passes over the keys: ints[2i], ints[2i + 1] is key i
+# The passes over the keys: ints[2i + 1], ints[2i] is key i (high, low)
 type Ps is Type:
   Ps{ints: Array<U32>, m: IM, hits: Nat, sum: Nat}
 
@@ -345,10 +320,10 @@ def key.l(+kh: U32, r: Array<U32> & U32) -> K:
 
 def key.h(+i: U32, r: Array<U32> & U32) -> K:
   (ints, +kh) = r
-  key.l(kh, Array.get(U32, ints, (2 * i + 1 : U32)))
+  key.l(kh, Array.get(U32, ints, (2 * i : U32)))
 
 def key(ints: Array<U32>, +i: U32) -> K:
-  key.h(i, Array.get(U32, ints, (2 * i : U32)))
+  key.h(i, Array.get(U32, ints, (2 * i + 1 : U32)))
 
 def ins.key(m: IM, +i: U32, k: K) -> Ps:
   K{ints, +kh, +kl} = k
@@ -465,10 +440,10 @@ def slen(f: Nat, t: TZ, +p: U32, +n: U32) -> TL:
     case 0n TZ{tx, False{}}:
       TL{tx, n}
     case 1n+g TZ{tx, False{}}:
-      slen(g, rdz(Array.get(U32, tx, (p + 1 : U32))), (p + 1 : U32), (n + 1 : U32))
+      slen(g, rdz(W.byte_at(tx, (p + 1 : U32))), (p + 1 : U32), (n + 1 : U32))
 
 def strlen(tx: Array<U32>, +p: U32) -> TL:
-  slen(32n, rdz(Array.get(U32, tx, p)), p, 0)
+  slen(4294967295n, rdz(W.byte_at(tx, p)), p, 0)
 
 # FNV-1a's low 32 bits over the k bytes at i: the low bits of the 64-bit
 # hash depend only on the low bits of its offset basis (0xcbf29ce484222325)
@@ -484,10 +459,10 @@ def fnvr(k: Nat, +h: U32, +i: U32, r: Array<U32> & U32) -> TH:
     case 1n+q:
       (tx, +c) = r
       fnvr(q, ((h .^. c) * 435 : U32), (i + 1 : U32),
-        Array.get(U32, tx, (i + 1 : U32)))
+        W.byte_at(tx, (i + 1 : U32)))
 
 def hash(tx: Array<U32>, +st: U32, +wl: U32) -> TH:
-  fnvr(U32.to_nat(wl), 2216829733, st, Array.get(U32, tx, st))
+  fnvr(U32.to_nat(wl), 2216829733, st, W.byte_at(tx, st))
 
 # memcmp: whether the k bytes at i and j are equal (the pair at i, j read
 # in r)
@@ -500,10 +475,10 @@ def rd2.b(+a: U32, r: Array<U32> & U32) -> T2:
 
 def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
   (tx, +a) = r
-  rd2.b(a, Array.get(U32, tx, j))
+  rd2.b(a, W.byte_at(tx, j))
 
 def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
-  rd2.a(j, Array.get(U32, tx, i))
+  rd2.a(j, W.byte_at(tx, i))
 
 type TB is Type:
   TB{tx: Array<U32>, eq: Bool}
@@ -772,14 +747,10 @@ def run.st(+ns: Nat, s: ST) -> String:
   ST{tx, ws, hm, h, x} = s
   show.st(sget(ns, 0, sins((ns / 2n : Nat), 0, ST{tx, ws, hm, 0n, 0n})))
 
-def run.strs(+ns: Nat, g: SG) -> String:
-  SG{s, tx, ws, p} = g
-  run.st(ns, ST{tx, ws, HM{Array.new(U32, 4n, 0), Array.new(U32, 4n, 0),
+def run.strs(g: LS) -> String:
+  LS{tx, ws, cap, +n, st} = g
+  run.st(U32.to_nat(n), ST{tx, ws, HM{Array.new(U32, 4n, 0), Array.new(U32, 4n, 0),
     Array.new(U32, 4n, 0), 16, 0}, 0n, 0n})
-
-# the depth of an array of at least k slots
-def depth(+k: Nat) -> Nat:
-  (U32.log2(U32.from_nat((k - 1n : Nat))) + 1n : Nat)
 
 def show.left(+len: U32, +hits: Nat, t: Tot) -> String:
   "left " ++ U32.show(len) ++ " " ++ Nat.show(hits) ++ " " ++ Nat.show(tot.sum(t)) ++ "\n"
@@ -798,16 +769,37 @@ def run.found(+n: Nat, s: Ps) -> String:
     ++ "\n" ++ run.left(get(n, 0,
       del((n / 2n : Nat), 0, Ps{ints, IM{a, cap, len, used}, 0n, 0n})))
 
-def run(+n: Nat, g: GI) -> String:
-  GI{s, ints} = g
-  +ns = (n / 2n : Nat)
+# atol: the leading decimal digits
+def atol(s: String, +acc: Nat) -> Nat:
+  match s:
+    case SNil{}:
+      acc
+    case SCon{Chr{+c}, t}:
+      Bool.pick(Nat, (c >= 48 : U32) && (c <= 57 : U32),
+        atol(t, (acc * 10n + U32.to_nat((c - 48 : U32)) : Nat)), acc)
+
+# the integer passes on the first 2n numbers of ints.bin
+def run.ints(+n: Nat, r: Array<U32> & U32) -> String:
+  (ints, size) = r
   run.found(n, get((2n * n : Nat), 0,
       ins(n, 0, Ps{ints, IM{[0 : U32^6n], 16, 0, 0}, 0n, 0n})))
-    ++ run.strs(ns, strs(ns, 0, SG{skip(n, s), Array.new(U32, depth((17n * ns : Nat)), 0),
-      Array.new(U32, depth(ns), 0), 0}))
+
+def run.io(+dir: String, +n: Nat) -> IO(Unit):
+  do IO<Unit>:
+    ib : Array<U32> & U32 <- WIO.read(dir ++ "/ints.bin")
+    +ints : String = run.ints(n, ib)
+    tb : Array<U32> & U32 <- WIO.read(dir ++ "/strings.txt")
+    IO.write(ints ++ run.strs(lines.of(tb)))
+
+# argv[1] and argv[2]
+def main.args(args: List<String>) -> IO(Unit):
+  match args:
+    case _ <> dir <> n <> _:
+      run.io(dir, atol(n, 0n))
+    case _:
+      IO.die(Unit, 1, "usage: hashmap DIR N")
 
 def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
-    +n : Nat = Nat.mul(2000000n, List.length(&1, String, args))
-    IO.write(run(n, gen((2n * n : Nat), 0, W{0, 5150}, Array.new(U32, depth((4n * n : Nat)), 0))))
+    main.args(args)

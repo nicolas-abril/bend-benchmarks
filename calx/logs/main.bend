@@ -1,335 +1,25 @@
 # Origin: written for this repository (nicolas-abril/bend-benchmarks).
-# A Bend port of ellipog/calx @ 662de4a008, bench/suite/logs/logs.c, its
-# input generated in the program by bench/inputs.calx's access_log
-# generator; deviations in calx/README.md.
+# A Bend port of ellipog/calx @ 662de4a008, bench/suite/logs/logs.c;
+# deviations in calx/README.md.
 # Licence: MIT (LICENSES/calx-MIT, for the program it ports).
 #
-# logs: log analysis. Make calx's access log (lines of a web server's
-# combined log format) in an Array<U32>, one byte a slot, as the C reads
-# the file into a byte buffer, and take each line apart as the C does, by
+# logs: log analysis. Read the file named by the first argument (calx's
+# access log: lines of a web server's combined log format) into an
+# Array<U32> with byte-words (four bytes a word, little-endian), as the C
+# reads it into a byte buffer, and take each line apart as the C does, by
 # searching its bytes (memchr), no regular expressions: count requests by
-# status and by hour, by method, and requests and bytes by path (the
-# query string dropped and a numeric last segment folded to {id}), in
-# arrays (the method and path names searched in order, as the C's arrays
-# of structs), and the distinct client addresses (an open-addressing
-# FNV-1a set on arrays, doubled at half full, as the C writes). Prints lines, ips, then status, method (sorted by name), path
-# (by count, then name) and hour lines as the C program does.
-# 1,000,000 lines (calx's size) times the length of IO.args.
+# status and by hour, by method, and requests and bytes by path (the query
+# string dropped and a numeric last segment folded to {id}), in arrays
+# (the method and path names searched in order, as the C's arrays of
+# structs), and the distinct client addresses (an open-addressing FNV-1a
+# set on arrays, doubled at half full, as the C writes). Prints lines,
+# ips, then status, method (sorted by name), path (by count, then name)
+# and hour lines as the C program does.
+# Usage, as logs.c: logs FILE (calx: inputs log 1000000).
 
 import Base
-
-# xorshift64*, as bench/inputs.calx's Rng
-# -----------------------------------------
-
-# a 64-bit word as two U32 halves
-type W is Data:
-  W{hi: U32, lo: U32}
-
-# the high half of a 32 x 32 product, from 16-bit halves
-def mulhi(+a: U32, +b: U32) -> U32:
-  +a0 = (a .&. 65535 : U32)
-  +a1 = (a >> 16n : U32)
-  +b0 = (b .&. 65535 : U32)
-  +b1 = (b >> 16n : U32)
-  +p01 = (a0 * b1 : U32)
-  +p10 = (a1 * b0 : U32)
-  +mid = (((a0 * b0 : U32) >> 16n) + (p01 .&. 65535) + (p10 .&. 65535) : U32)
-  (a1 * b1 + (p01 >> 16n) + (p10 >> 16n) + (mid >> 16n) : U32)
-
-# the state's three xorshifts: s ^= s >> 12; s ^= s << 25; s ^= s >> 27
-def step(s: W) -> W:
-  W{+h0, +l0} = s
-  +l1 = (l0 .^. ((l0 >> 12n) .|. (h0 << 20n)) : U32)
-  +h1 = (h0 .^. (h0 >> 12n) : U32)
-  +h2 = (h1 .^. ((h1 << 25n) .|. (l1 >> 7n)) : U32)
-  +l2 = (l1 .^. (l1 << 25n) : U32)
-  +l3 = (l2 .^. ((l2 >> 27n) .|. (h2 << 5n)) : U32)
-  +h3 = (h2 .^. (h2 >> 27n) : U32)
-  W{h3, l3}
-
-# the output of state s: s * 0x2545F4914F6CDD1D, the low 64 bits
-def out(s: W) -> W:
-  W{+h, +l} = s
-  W{(mulhi(l, 1332534557) + l * 625341585 + h * 1332534557 : U32),
-    (l * 1332534557 : U32)}
-
-# (o >> 11) % n, for n below 2^17: the 53-bit value's high 21 bits, then
-# its low 32 in two 16-bit steps, through Nat
-def below.of(+n: Nat, o: W) -> U32:
-  W{+h, +l} = o
-  +lo = ((l >> 11n) .|. (h << 21n) : U32)
-  +r1 = Nat.mod(U32.to_nat((h >> 11n : U32)), n)
-  +r2 = Nat.mod(Nat.add(Nat.mul(r1, 65536n), U32.to_nat((lo >> 16n : U32))), n)
-  U32.from_nat(Nat.mod(Nat.add(Nat.mul(r2, 65536n),
-    U32.to_nat((lo .&. 65535 : U32))), n))
-
-# rng.below(n) for the state s that rng.next() stepped to
-def below(+n: Nat, s: W) -> U32:
-  below.of(n, out(s))
-
-# The access log, written into a byte array
-# -----------------------------------------
-
-# a byte array and the length written so far
-type Bf is Type:
-  Bf{a: Array<U32>, n: U32}
-
-def w.put(bw: Bf, +c: U32) -> Bf:
-  Bf{a, +n} = bw
-  Bf{Array.set(U32, a, n, c), (n + 1 : U32)}
-
-def w.str(s: String, bw: Bf) -> Bf:
-  match s:
-    case SNil{}:
-      bw
-    case SCon{Chr{+c}, t}:
-      w.str(t, w.put(bw, c))
-
-def ge(+x: U32, +y: U32) -> U32:
-  Bool.pick(U32, (x >= y : U32), 1, 0)
-
-# the number of decimal digits of x
-def ndig(+x: U32) -> U32:
-  (1 + ge(x, 10) + ge(x, 100) + ge(x, 1000) + ge(x, 10000) + ge(x, 100000)
-    + ge(x, 1000000) + ge(x, 10000000) + ge(x, 100000000)
-    + ge(x, 1000000000) : U32)
-
-# k digits of x, the last at i
-def w.dig(k: Nat, a: Array<U32>, +i: U32, +x: U32) -> Array<U32>:
-  match k:
-    case 0n:
-      a
-    case 1n+j:
-      w.dig(j, Array.set(U32, a, i, (48 + x % 10 : U32)), (i - 1 : U32),
-        (x / 10 : U32))
-
-# x in decimal
-def w.u32(bw: Bf, +x: U32) -> Bf:
-  Bf{a, +n} = bw
-  +d = ndig(x)
-  Bf{w.dig(U32.to_nat(d), a, (n + d - 1 : U32), x), (n + d : U32)}
-
-# x in two digits
-def w.pad2(bw: Bf, +x: U32) -> Bf:
-  w.put(w.put(bw, (48 + x / 10 : U32)), (48 + x % 10 : U32))
-
-def path.kj(k: Nat) -> String:
-  "/api/orders/"
-
-def path.ki(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/search?q="
-    case 1n+j:
-      path.kj(j)
-
-def path.kh(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/login"
-    case 1n+j:
-      path.ki(j)
-
-def path.kg(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/static/style.css"
-    case 1n+j:
-      path.kh(j)
-
-def path.kf(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/static/app.js"
-    case 1n+j:
-      path.kg(j)
-
-def path.ke(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/api/users/"
-    case 1n+j:
-      path.kf(j)
-
-def path.kd(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/api/items/"
-    case 1n+j:
-      path.ke(j)
-
-def path.kc(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/api/items"
-    case 1n+j:
-      path.kd(j)
-
-def path.kb(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/index.html"
-    case 1n+j:
-      path.kc(j)
-
-def path(k: Nat) -> String:
-  match k:
-    case 0n:
-      "/"
-    case 1n+j:
-      path.kb(j)
-
-def agent.ke(k: Nat) -> String:
-  "python-requests/2.32"
-
-def agent.kd(k: Nat) -> String:
-  match k:
-    case 0n:
-      "Go-http-client/1.1"
-    case 1n+j:
-      agent.ke(j)
-
-def agent.kc(k: Nat) -> String:
-  match k:
-    case 0n:
-      "curl/8.4.0"
-    case 1n+j:
-      agent.kd(j)
-
-def agent.kb(k: Nat) -> String:
-  match k:
-    case 0n:
-      "Mozilla/5.0 (X11; Linux x86_64)"
-    case 1n+j:
-      agent.kc(j)
-
-def agent(k: Nat) -> String:
-  match k:
-    case 0n:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-    case 1n+j:
-      agent.kb(j)
-
-def method.kg(k: Nat) -> String:
-  "DELETE"
-
-def method.kf(k: Nat) -> String:
-  match k:
-    case 0n:
-      "PUT"
-    case 1n+j:
-      method.kg(j)
-
-def method.ke(k: Nat) -> String:
-  match k:
-    case 0n:
-      "POST"
-    case 1n+j:
-      method.kf(j)
-
-def method.kd(k: Nat) -> String:
-  match k:
-    case 0n:
-      "GET"
-    case 1n+j:
-      method.ke(j)
-
-def method.kc(k: Nat) -> String:
-  match k:
-    case 0n:
-      "GET"
-    case 1n+j:
-      method.kd(j)
-
-def method.kb(k: Nat) -> String:
-  match k:
-    case 0n:
-      "GET"
-    case 1n+j:
-      method.kc(j)
-
-def method(k: Nat) -> String:
-  match k:
-    case 0n:
-      "GET"
-    case 1n+j:
-      method.kb(j)
-
-# the paths that end in '/' (but "/") or '=' get a number drawn
-def path.id(+k: U32) -> Bool:
-  U32.is_eq(k, 3) || U32.is_eq(k, 4) || U32.is_eq(k, 8) || U32.is_eq(k, 9)
-
-def status(+k: U32) -> U32:
-  Bool.pick(U32, (k < 6 : U32), 200,
-    Bool.pick(U32, U32.is_eq(k, 6), 304,
-    Bool.pick(U32, U32.is_eq(k, 7), 301,
-    Bool.pick(U32, U32.is_eq(k, 8), 404,
-    Bool.pick(U32, U32.is_eq(k, 9), 500,
-    Bool.pick(U32, U32.is_eq(k, 10), 201, 204))))))
-
-def w.id(id: Bool, bw: Bf, +x: U32) -> Bf:
-  match id:
-    case True{}:
-      w.u32(bw, x)
-    case False{}:
-      bw
-
-def w.line(bw: Bf, +secs: U32, +a: U32, +b: U32, +c: U32, +pk: U32, +id: Bool,
-           +pid: U32, +st: U32, +size: U32, +ag: U32, +m: U32) -> Bf:
-  bw = w.str("10.", bw)
-  bw = w.u32(bw, a)
-  bw = w.put(bw, 46)
-  bw = w.u32(bw, b)
-  bw = w.put(bw, 46)
-  bw = w.u32(bw, c)
-  bw = w.str(" - - [12/Nov/2026:", bw)
-  bw = w.pad2(bw, (secs / 3600 % 24 : U32))
-  bw = w.put(bw, 58)
-  bw = w.pad2(bw, (secs / 60 % 60 : U32))
-  bw = w.put(bw, 58)
-  bw = w.pad2(bw, (secs % 60 : U32))
-  bw = w.str(" +0000] \"", bw)
-  bw = w.str(method(U32.to_nat(m)), bw)
-  bw = w.put(bw, 32)
-  bw = w.str(path(U32.to_nat(pk)), bw)
-  bw = w.id(id, bw, pid)
-  bw = w.str(" HTTP/1.1\" ", bw)
-  bw = w.u32(bw, st)
-  bw = w.put(bw, 32)
-  bw = w.u32(bw, size)
-  bw = w.str(" \"-\" \"", bw)
-  bw = w.str(agent(U32.to_nat(ag)), bw)
-  w.put(w.put(bw, 34), 10)
-
-# n lines. A line draws, in turn, the seconds it adds, the address's three
-# numbers, the path and, for some paths, its number, the status and,
-# unless it is 304 or 204, the size, the agent and the method.
-def gen(n: Nat, +s: W, +secs: U32, bw: Bf) -> Bf:
-  match n:
-    case 0n:
-      bw
-    case 1n+p:
-      +s1 = step(s)
-      +t = (secs + below(3n, s1) : U32)
-      +s2 = step(s1)
-      +s3 = step(s2)
-      +s4 = step(s3)
-      +s5 = step(s4)
-      +pk = below(10n, s5)
-      +id = path.id(pk)
-      +s5b = step(s5)
-      +s6 = Bool.pick(W, id, s5b, s5)
-      +s7 = step(s6)
-      +st = status(below(12n, s7))
-      +none = U32.is_eq(st, 304) || U32.is_eq(st, 204)
-      +s7b = step(s7)
-      +s8 = Bool.pick(W, none, s7, s7b)
-      +size = Bool.pick(U32, none, 0, (200 + below(50000n, s7b) : U32))
-      +s9 = step(s8)
-      +s10 = step(s9)
-      gen(p, s10, t, w.line(bw, t, below(4n, s2), below(256n, s3),
-        below(256n, s4), pk, id, below(5000n, s5b), st, size, below(5n, s9),
-        below(7n, s10)))
+import ../../tools/lib/byte-words/words.bend as W
+import ../../tools/lib/byte-words/io.bend as WIO
 
 # The addresses: an open-addressing set on FNV-1a
 # ----------------------------------------------
@@ -348,10 +38,10 @@ def fnvr(k: Nat, +h: U32, +i: U32, r: Array<U32> & U32) -> TH:
     case 1n+q:
       (tx, +c) = r
       fnvr(q, ((h .^. c) * 435 : U32), (i + 1 : U32),
-        Array.get(U32, tx, (i + 1 : U32)))
+        W.byte_at(tx, (i + 1 : U32)))
 
 def hash(tx: Array<U32>, +st: U32, +wl: U32) -> TH:
-  fnvr(U32.to_nat(wl), 2216829733, st, Array.get(U32, tx, st))
+  fnvr(U32.to_nat(wl), 2216829733, st, W.byte_at(tx, st))
 
 type T2 is Type:
   T2{tx: Array<U32>, a: U32, b: U32}
@@ -362,10 +52,10 @@ def rd2.b(+a: U32, r: Array<U32> & U32) -> T2:
 
 def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
   (tx, +a) = r
-  rd2.b(a, Array.get(U32, tx, j))
+  rd2.b(a, W.byte_at(tx, j))
 
 def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
-  rd2.a(j, Array.get(U32, tx, i))
+  rd2.a(j, W.byte_at(tx, i))
 
 type TB is Type:
   TB{tx: Array<U32>, eq: Bool}
@@ -581,20 +271,29 @@ def rs2.a(nk: Array<U32>, +j: U32, r: Array<U32> & U32) -> S2:
   (src, +a) = r
   rs2.b(src, a, Array.get(U32, nk, j))
 
-def rs2(src: Array<U32>, nk: Array<U32>, +i: U32, +j: U32) -> S2:
-  rs2.a(nk, j, Array.get(U32, src, i))
+# src's byte at i: src is the text, packed four bytes a word (pk), or a
+# buffer of a byte a slot (the folded path)
+def rdb(pk: Bool, src: Array<U32>, +i: U32) -> Array<U32> & U32:
+  match pk:
+    case True{}:
+      W.byte_at(src, i)
+    case False{}:
+      Array.get(U32, src, i)
+
+def rs2(+pk: Bool, src: Array<U32>, nk: Array<U32>, +i: U32, +j: U32) -> S2:
+  rs2.a(nk, j, rdb(pk, src, i))
 
 type SN is Type:
   SN{src: Array<U32>, nk: Array<U32>, eq: Bool}
 
 # whether k bytes of src from i and of nk from j are equal (the pair read
 # in r)
-def neq(k: Nat, eq: Bool, +i: U32, +j: U32, r: S2) -> SN:
+def neq(+pk: Bool, k: Nat, eq: Bool, +i: U32, +j: U32, r: S2) -> SN:
   match k eq:
     case 1n+q True{}:
       S2{src, nk, +a, +b} = r
-      neq(q, U32.is_eq(a, b), (i + 1 : U32), (j + 1 : U32),
-        rs2(src, nk, (i + 1 : U32), (j + 1 : U32)))
+      neq(pk, q, U32.is_eq(a, b), (i + 1 : U32), (j + 1 : U32),
+        rs2(pk, src, nk, (i + 1 : U32), (j + 1 : U32)))
     case _ _:
       S2{src, nk, a, b} = r
       SN{src, nk, eq}
@@ -608,44 +307,44 @@ def test.r(nl: Array<U32>, +g: U32, r: SN) -> SR:
   SN{src, nk, eq} = r
   SR{src, nk, nl, eq, g}
 
-def test.c(same: Bool, src: Array<U32>, nk: Array<U32>, nl: Array<U32>,
+def test.c(+pk: Bool, same: Bool, src: Array<U32>, nk: Array<U32>, nl: Array<U32>,
            +g: U32, +o: U32, +kl: U32) -> SR:
   match same:
     case True{}:
-      test.r(nl, g, neq(U32.to_nat(kl), True{}, o, (g * 64 : U32),
-        rs2(src, nk, o, (g * 64 : U32))))
+      test.r(nl, g, neq(pk, U32.to_nat(kl), True{}, o, (g * 64 : U32),
+        rs2(pk, src, nk, o, (g * 64 : U32))))
     case False{}:
       SR{src, nk, nl, False{}, g}
 
-def test.l(src: Array<U32>, nk: Array<U32>, +g: U32, +o: U32, +kl: U32,
+def test.l(+pk: Bool, src: Array<U32>, nk: Array<U32>, +g: U32, +o: U32, +kl: U32,
            r: Array<U32> & U32) -> SR:
   (nl, +l) = r
-  test.c(U32.is_eq(l, kl), src, nk, nl, g, o, kl)
+  test.c(pk, U32.is_eq(l, kl), src, nk, nl, g, o, kl)
 
 # whether name g is the key (kl bytes of src from o): the lengths, then the
 # bytes (the C: strlen and memcmp)
-def test(src: Array<U32>, nk: Array<U32>, nl: Array<U32>, +g: U32, +o: U32,
+def test(+pk: Bool, src: Array<U32>, nk: Array<U32>, nl: Array<U32>, +g: U32, +o: U32,
          +kl: U32) -> SR:
-  test.l(src, nk, g, o, kl, Array.get(U32, nl, g))
+  test.l(pk, src, nk, g, o, kl, Array.get(U32, nl, g))
 
 # the names searched in order from g, the fuel's count of them left
-def search(fl: Nat, s: SR, +g: U32, +o: U32, +kl: U32) -> SR:
+def search(+pk: Bool, fl: Nat, s: SR, +g: U32, +o: U32, +kl: U32) -> SR:
   match fl s:
     case 1n+k SR{src, nk, nl, False{}, at}:
-      search(k, test(src, nk, nl, g, o, kl), (g + 1 : U32), o, kl)
+      search(pk, k, test(pk, src, nk, nl, g, o, kl), (g + 1 : U32), o, kl)
     case _ _:
       s
 
 # k bytes copied from src's slot i to dst's slot j (the byte at i read in r)
-def copy(k: Nat, +i: U32, +j: U32, dst: Array<U32>, r: Array<U32> & U32) -> SN:
+def copy(+pk: Bool, k: Nat, +i: U32, +j: U32, dst: Array<U32>, r: Array<U32> & U32) -> SN:
   match k:
     case 0n:
       (src, c) = r
       SN{src, dst, True{}}
     case 1n+q:
       (src, +c) = r
-      copy(q, (i + 1 : U32), (j + 1 : U32), Array.set(U32, dst, j, c),
-        Array.get(U32, src, (i + 1 : U32)))
+      copy(pk, q, (i + 1 : U32), (j + 1 : U32), Array.set(U32, dst, j, c),
+        rdb(pk, src, (i + 1 : U32)))
 
 # the key's array and the counts
 type SC is Type:
@@ -666,23 +365,23 @@ def ct.new(nl: Array<U32>, nn: Array<U32>, nb: Array<Nat>, +c: U32, +kl: U32,
     Array.set(Nat, nb, c, v), (c + 1 : U32)}}
 
 # the request goes to the name found, or to a new one at the end
-def ct.at(nn: Array<U32>, nb: Array<Nat>, +c: U32, +o: U32, +kl: U32, +v: Nat,
+def ct.at(+pk: Bool, nn: Array<U32>, nb: Array<Nat>, +c: U32, +o: U32, +kl: U32, +v: Nat,
           s: SR) -> SC:
   match s:
     case SR{src, nk, nl, True{}, +h}:
       SC{src, Ct{nk, nl, addu(h, 1, Array.get(U32, nn, h)),
         addn(h, v, Array.get(Nat, nb, h)), c}}
     case SR{src, nk, nl, False{}, h}:
-      ct.new(nl, nn, nb, c, kl, v, copy(U32.to_nat(kl), o, (c * 64 : U32), nk,
-        Array.get(U32, src, o)))
+      ct.new(nl, nn, nb, c, kl, v, copy(pk, U32.to_nat(kl), o, (c * 64 : U32), nk,
+        rdb(pk, src, o)))
 
 # the C's find(): the count of the name (kl bytes of src from o) gets a
 # request of v bytes: the first whose name is equal, else a new one at the
 # end
-def ct.add(src: Array<U32>, t: Ct, +o: U32, +kl: U32, +v: Nat) -> SC:
+def ct.add(+pk: Bool, src: Array<U32>, t: Ct, +o: U32, +kl: U32, +v: Nat) -> SC:
   Ct{nk, nl, nn, nb, +c} = t
-  ct.at(nn, nb, c, o, kl, v,
-    search(U32.to_nat(c), SR{src, nk, nl, False{}, 0}, 0, o, kl))
+  ct.at(pk, nn, nb, c, o, kl, v,
+    search(pk, U32.to_nat(c), SR{src, nk, nl, False{}, 0}, 0, o, kl))
 
 # A method's or a path's requests and bytes, read out for the report
 type Count is Data:
@@ -777,7 +476,7 @@ def commit.f(+lines: U32, hs: HS, +hr: U32, +n: U32, +fold: Bool, +st: U32,
              pt: Ct, r: SN) -> TL:
   SN{tx, kb, x} = r
   commit.p(lines, hs, hr, st, sz, sts, hn, hb, mt, tx,
-    ct.add(fold.id(fold, kb, n), pt, 0,
+    ct.add(False{}, fold.id(fold, kb, n), pt, 0,
       (n + Bool.pick(U32, fold, 4, 0) : U32), U32.to_nat(sz)))
 
 def commit.m(+lines: U32, hs: HS, kb: Array<U32>, +hr: U32, +ps: U32, +pe: U32,
@@ -785,7 +484,7 @@ def commit.m(+lines: U32, hs: HS, kb: Array<U32>, +hr: U32, +ps: U32, +pe: U32,
              hb: Array<Nat>, pt: Ct, r: SC) -> TL:
   SC{tx, mt} = r
   commit.f(lines, hs, hr, (pe - ps : U32), fold, st, sz, sts, hn, hb, mt, pt,
-    copy(U32.to_nat((pe - ps : U32)), ps, 0, kb, Array.get(U32, tx, ps)))
+    copy(True{}, U32.to_nat((pe - ps : U32)), ps, 0, kb, W.byte_at(tx, ps)))
 
 def commit.ip(+lines: U32, kb: Array<U32>, +hr: U32, +ms: U32, +ml: U32,
               +ps: U32, +pe: U32, +fold: Bool, +st: U32, +sz: U32,
@@ -793,7 +492,7 @@ def commit.ip(+lines: U32, kb: Array<U32>, +hr: U32, +ms: U32, +ml: U32,
               r: TS) -> TL:
   TS{tx, hs} = r
   commit.m(lines, hs, kb, hr, ps, pe, fold, st, sz, sts, hn, hb, pt,
-    ct.add(tx, mt, ms, ml, 0n))
+    ct.add(True{}, tx, mt, ms, ml, 0n))
 
 # a line counted: its address (il bytes at ls), hour, method (ml bytes at
 # ms), path (ps .. pe, then "{id}" if fold, copied into the folded-path
@@ -822,11 +521,11 @@ def memchr(fl: Nat, hit: Bool, +p: U32, +ch: U32, r: Array<U32> & U32) -> TP:
     case 1n+k False{}:
       (tx, +c) = r
       memchr(k, U32.is_eq(c, ch), (p + 1 : U32), ch,
-        Array.get(U32, tx, (p + 1 : U32)))
+        W.byte_at(tx, (p + 1 : U32)))
 
 # where ch is among the n bytes at p, else p + n
 def find(tx: Array<U32>, +p: U32, +n: U32, +ch: U32) -> TP:
-  memchr(U32.to_nat(n), False{}, p, ch, Array.get(U32, tx, p))
+  memchr(U32.to_nat(n), False{}, p, ch, W.byte_at(tx, p))
 
 # the last '/' among the bytes up to p, the first at the fuel's count (the
 # byte at p read in r; hit: the one at p + 1 is a '/')
@@ -834,7 +533,7 @@ def rslash(fl: Nat, hit: Bool, +p: U32, r: Array<U32> & U32) -> TP:
   match fl hit:
     case 1n+k False{}:
       (tx, +c) = r
-      rslash(k, U32.is_eq(c, 47), (p - 1 : U32), Array.get(U32, tx, (p - 1 : U32)))
+      rslash(k, U32.is_eq(c, 47), (p - 1 : U32), W.byte_at(tx, (p - 1 : U32)))
     case _ _:
       (tx, c) = r
       TP{tx, (p + 1 : U32)}
@@ -845,7 +544,7 @@ def digits(fl: Nat, ok: Bool, +p: U32, r: Array<U32> & U32) -> TB:
     case 1n+k True{}:
       (tx, +c) = r
       digits(k, ((c - 48 : U32) < 10 : U32), (p + 1 : U32),
-        Array.get(U32, tx, (p + 1 : U32)))
+        W.byte_at(tx, (p + 1 : U32)))
     case _ _:
       (tx, c) = r
       TB{tx, ok}
@@ -857,7 +556,7 @@ def spaces(fl: Nat, sp: Bool, +p: U32, r: Array<U32> & U32) -> TP:
       (tx, +c) = r
       +s = U32.is_eq(c, 32)
       +p2 = Bool.pick(U32, s, (p + 1 : U32), p)
-      spaces(k, s, p2, Array.get(U32, tx, p2))
+      spaces(k, s, p2, W.byte_at(tx, p2))
     case _ _:
       (tx, c) = r
       TP{tx, p}
@@ -874,7 +573,7 @@ def atoi(fl: Nat, dig: Bool, +p: U32, +acc: U32, r: Array<U32> & U32) -> TN:
       +isd = (d < 10 : U32)
       +p2 = Bool.pick(U32, isd, (p + 1 : U32), p)
       atoi(k, isd, p2, Bool.pick(U32, isd, (acc * 10 + d : U32), acc),
-        Array.get(U32, tx, p2))
+        W.byte_at(tx, p2))
     case _ _:
       (tx, c) = r
       TN{tx, acc, p}
@@ -912,7 +611,7 @@ def ln.sp2(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
            t: TP) -> LS:
   TP{tx, +s} = t
   ln.size(ls, il, hr, ms, ml, ps, pe, fold, st, le, e, w,
-    atoi(10n, True{}, (s + 1 : U32), 0, Array.get(U32, tx, (s + 1 : U32))))
+    atoi(10n, True{}, (s + 1 : U32), 0, W.byte_at(tx, (s + 1 : U32))))
 
 def ln.status(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
               +pe: U32, +fold: Bool, +le: U32, +e: U32, w: Lw, r: TN) -> LS:
@@ -924,7 +623,7 @@ def ln.after(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
              +pe: U32, +fold: Bool, +le: U32, +e: U32, w: Lw, t: TP) -> LS:
   TP{tx, +a} = t
   ln.status(ls, il, hr, ms, ml, ps, pe, fold, le, e, w,
-    atoi(10n, True{}, a, 0, Array.get(U32, tx, a)))
+    atoi(10n, True{}, a, 0, W.byte_at(tx, a)))
 
 def ln.num(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
            +pe: U32, +sl: U32, +cl: U32, +le: U32, +e: U32, w: Lw, r: TB) ->
@@ -933,21 +632,21 @@ def ln.num(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
   +fold = ok && ((sl + 1 : U32) < pe : U32)
   ln.after(ls, il, hr, ms, ml, ps, Bool.pick(U32, fold, (sl + 1 : U32), pe),
     fold, le, e, w, spaces(64n, True{}, (cl + 1 : U32),
-      Array.get(U32, tx, (cl + 1 : U32))))
+      W.byte_at(tx, (cl + 1 : U32))))
 
 def ln.slash(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
              +pe: U32, +cl: U32, +le: U32, +e: U32, w: Lw, t: TP) -> LS:
   TP{tx, +sl} = t
   ln.num(ls, il, hr, ms, ml, ps, pe, sl, cl, le, e, w,
     digits(U32.to_nat((pe - sl - 1 : U32)), True{}, (sl + 1 : U32),
-      Array.get(U32, tx, (sl + 1 : U32))))
+      W.byte_at(tx, (sl + 1 : U32))))
 
 def ln.query(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +ps: U32,
              +cl: U32, +le: U32, +e: U32, w: Lw, t: TP) -> LS:
   TP{tx, +pe} = t
   ln.slash(ls, il, hr, ms, ml, ps, pe, cl, le, e, w,
     rslash(U32.to_nat((pe - ps : U32)), False{}, (pe - 1 : U32),
-      Array.get(U32, tx, (pe - 1 : U32))))
+      W.byte_at(tx, (pe - 1 : U32))))
 
 def ln.pathend(+ls: U32, +il: U32, +hr: U32, +ms: U32, +ml: U32, +cl: U32,
                +le: U32, +e: U32, w: Lw, t: TP) -> LS:
@@ -1070,8 +769,8 @@ def report.ls(s: LS) -> String:
     case LStop{w}:
       report(w)
 
-def run(bw: Bf) -> String:
-  Bf{tx, +e} = bw
+def run(r: Array<U32> & U32) -> String:
+  (tx, +e) = r
   report.ls(lines(U32.to_nat(e), e, ls.of((0 < e : U32), 0,
     TL{tx, Lw{0, HS{Array.new(U32, 10n, 0), Array.new(U32, 10n, 0), 1024, 0},
       Array.new(U32, 7n, 0), Array.new(U32, 10n, 0), Array.new(U32, 5n, 0),
@@ -1081,13 +780,18 @@ def run(bw: Bf) -> String:
       Ct{Array.new(U32, 12n, 0), Array.new(U32, 6n, 0), Array.new(U32, 6n, 0),
         Array.new(Nat, 6n, 0n), 0}}})))
 
-# the text's slots: 128 a line (a line is at most 139 bytes, 114 on
-# average)
-def depth(+n: Nat) -> Nat:
-  (U32.log2(U32.from_nat((n * 128n - 1n : Nat))) + 1n : Nat)
+# argv[i]: IO.args() starts with the program's own path
+def arg(i: Nat, args: List<String>) -> String:
+  match i args:
+    case 0n x <> t:
+      x
+    case 1n+k x <> t:
+      arg(k, t)
+    case _ Nil{}:
+      ""
 
 def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
-    +n : Nat = Nat.mul(1000000n, List.length(&1, String, args))
-    IO.write(run(gen(n, W{0, 1112}, 0, Bf{Array.new(U32, depth(n), 0), 0})))
+    text : Array<U32> & U32 <- WIO.read(arg(1n, args))
+    IO.write(run(text))

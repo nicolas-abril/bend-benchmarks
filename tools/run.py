@@ -6,6 +6,7 @@
 #
 # usage: run.py BEND2_CHECKOUT [--set core|all] [--filter SUBSTRING] [--threads N]
 #               [--gpu on|off] [--cc "cc -std=c11 -O3 -w"] [--time] [--keep DIR] [--record]
+#               [--inputs DIR]
 #   --set core      (default) only the programs listed in each suite's core.txt: one
 #                   program per kind of work, for quick testing. A suite with no
 #                   core.txt counts whole. --set all runs every program.
@@ -16,6 +17,11 @@
 #   --time          also report instructions retired, cycles and peak memory
 #                   (macOS /usr/bin/time -l).
 #   --record        write expected.txt from the output where it is missing.
+#   --inputs DIR    where the programs' input files are made (default
+#                   ~/.cache/bend-benchmarks/inputs): a program with an args.txt
+#                   beside it runs with those arguments, $INPUTS in them read as
+#                   DIR/<suite>, after <suite>/inputs.sh DIR/<suite> has made the
+#                   files (once a run; it keeps those already there).
 # Prints one line per program: ok / DIFF / BUILD-FAIL / RUN-FAIL, and a summary.
 import argparse, os, re, subprocess, sys, tempfile, time
 
@@ -59,6 +65,21 @@ def expected_for(path):
             return p
     return None
 
+# A program's arguments: args.txt beside it (one line, split at spaces), $INPUTS
+# read as its suite's input directory, which <suite>/inputs.sh fills first.
+def program_args(path, inputs, made):
+    f = os.path.join(os.path.dirname(path), "args.txt")
+    if not os.path.exists(f):
+        return []
+    suite = os.path.relpath(path, ROOT).split(os.sep)[0]
+    d = os.path.join(inputs, suite)
+    if suite not in made:
+        sh = os.path.join(ROOT, suite, "inputs.sh")
+        if os.path.exists(sh):
+            subprocess.run(["sh", sh, d], check=True)
+        made.add(suite)
+    return [w.replace("$INPUTS", d) for w in open(f).read().split()]
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("bend2")
@@ -71,11 +92,13 @@ def main():
     ap.add_argument("--time", action="store_true")
     ap.add_argument("--keep")
     ap.add_argument("--record", action="store_true")
+    ap.add_argument("--inputs", default=os.path.expanduser("~/.cache/bend-benchmarks/inputs"))
     a = ap.parse_args()
     main_ts = os.path.join(os.path.abspath(a.bend2), "bend2", "main.ts")
     work = a.keep or tempfile.mkdtemp(prefix="bend-bench-")
     os.makedirs(work, exist_ok=True)
     tally = {}
+    made = set()
     core = core_set() if a.set == "core" else None
     chosen = [p for p in programs() if a.filter in os.path.relpath(p, ROOT)
               and (core is None or selected(os.path.relpath(p, ROOT), core))]
@@ -103,7 +126,7 @@ def main():
             print(f"{status:10} {rel}  cc: {r.stderr.strip().splitlines()[-1:]}")
             tally[status] = tally.get(status, 0) + 1
             continue
-        cmd = [stem, "+RTS", "--threads", a.threads, "--gpu", a.gpu, "-RTS"]
+        cmd = [stem, "+RTS", "--threads", a.threads, "--gpu", a.gpu, "-RTS"] + program_args(p, a.inputs, made)
         if a.time:
             cmd = ["/usr/bin/time", "-l"] + cmd
         t0 = time.time()

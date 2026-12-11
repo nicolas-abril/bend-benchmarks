@@ -2,8 +2,8 @@
 // Licence: MIT (LICENSES/this-repo-MIT).
 // The input files of calx's benchmarks, as ellipog/calx @ 662de4a008
 // bench/inputs.calx makes them (its xorshift64* generator, seeds and
-// formats), at any size, so that the C references in calx/*/reference/ can
-// be run on the input each Bend port generates in the program.
+// formats), at any size: the files the C references in calx/*/reference/
+// and the Bend ports read (calx/inputs.sh writes them at calx's sizes).
 //
 //   inputs csv N            > sales.csv    N rows of sales after a header
 //   inputs log N            > access.log   N access-log lines
@@ -13,9 +13,10 @@
 //                                          and strings.txt (S lines)
 //
 // calx's sizes: csv 1,000,000, log 1,000,000, words 5,000,000, numbers
-// 5,000,000 and 1,000,000. `words-fixed` draws each word the way
-// calx/wordcount/main.bend does, with the harmonic sums in 43-bit fixed
-// point instead of f64 (see calx/README.md); `words` is calx's draw.
+// 5,000,000 and 1,000,000. `words` is calx's draw; `words-fixed` draws each
+// word the way the earlier wordcount port did in the program, with the
+// harmonic sums in 43-bit fixed point instead of f64 (the same bytes at
+// 5,000,000 words).
 // Build: cc -O2 inputs.c -o inputs
 #include <stdint.h>
 #include <stdio.h>

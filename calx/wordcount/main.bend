@@ -1,284 +1,40 @@
 # Origin: written for this repository (nicolas-abril/bend-benchmarks).
-# A Bend port of ellipog/calx @ 662de4a008, bench/suite/wordcount/wordcount.c,
-# its input generated in the program by bench/inputs.calx's words
-# generator (its Zipf draw in fixed point); deviations in calx/README.md.
+# A Bend port of ellipog/calx @ 662de4a008, bench/suite/wordcount/wordcount.c;
+# deviations in calx/README.md.
 # Licence: MIT (LICENSES/calx-MIT, for the program it ports).
 #
-# wordcount: make calx's English-like text (50,000 made-up words drawn by
-# Zipf's law, some capitalized, with punctuation, twelve words to a line)
-# as bytes in an Array<U32>, one byte a slot, lowercase it in place, split
-# it into runs of ASCII letters, count them in an open-addressing table on
+# wordcount: read the text file named by the first argument (calx's
+# English-like text, bench/inputs.calx's words; calx/inputs.c makes it)
+# into an Array<U32> with byte-words (four bytes a word, little-endian),
+# lowercase it in place (a word at a time), split it
+# into runs of ASCII letters, count them in an open-addressing table on
 # arrays as wordcount.c does (FNV-1a, keys pointing into the text, doubled
 # at half full), and print the number of words, the number of distinct
 # ones, and the 20 most common with their counts, ties by the word.
-# 5,000,000 words (calx's size) times the length of IO.args.
+# Usage, as wordcount.c: wordcount FILE (calx: inputs words 5000000).
 
 import Base
-
-# xorshift64*, as bench/inputs.calx's Rng
-# -----------------------------------------
-
-# a 64-bit word as two U32 halves
-type W is Data:
-  W{hi: U32, lo: U32}
-
-# the high half of a 32 x 32 product, from 16-bit halves
-def mulhi(+a: U32, +b: U32) -> U32:
-  +a0 = (a .&. 65535 : U32)
-  +a1 = (a >> 16n : U32)
-  +b0 = (b .&. 65535 : U32)
-  +b1 = (b >> 16n : U32)
-  +p01 = (a0 * b1 : U32)
-  +p10 = (a1 * b0 : U32)
-  +mid = (((a0 * b0 : U32) >> 16n) + (p01 .&. 65535) + (p10 .&. 65535) : U32)
-  (a1 * b1 + (p01 >> 16n) + (p10 >> 16n) + (mid >> 16n) : U32)
-
-# the state's three xorshifts: s ^= s >> 12; s ^= s << 25; s ^= s >> 27
-def step(s: W) -> W:
-  W{+h0, +l0} = s
-  +l1 = (l0 .^. ((l0 >> 12n) .|. (h0 << 20n)) : U32)
-  +h1 = (h0 .^. (h0 >> 12n) : U32)
-  +h2 = (h1 .^. ((h1 << 25n) .|. (l1 >> 7n)) : U32)
-  +l2 = (l1 .^. (l1 << 25n) : U32)
-  +l3 = (l2 .^. ((l2 >> 27n) .|. (h2 << 5n)) : U32)
-  +h3 = (h2 .^. (h2 >> 27n) : U32)
-  W{h3, l3}
-
-# the output of state s: s * 0x2545F4914F6CDD1D, the low 64 bits
-def out(s: W) -> W:
-  W{+h, +l} = s
-  W{(mulhi(l, 1332534557) + l * 625341585 + h * 1332534557 : U32),
-    (l * 1332534557 : U32)}
-
-# (o >> 11) % n, for n below 2^17: the 53-bit value's high 21 bits, then
-# its low 32 in two 16-bit steps, through Nat
-def below.of(+n: Nat, o: W) -> U32:
-  W{+h, +l} = o
-  +lo = ((l >> 11n) .|. (h << 21n) : U32)
-  +r1 = Nat.mod(U32.to_nat((h >> 11n : U32)), n)
-  +r2 = Nat.mod(Nat.add(Nat.mul(r1, 65536n), U32.to_nat((lo >> 16n : U32))), n)
-  U32.from_nat(Nat.mod(Nat.add(Nat.mul(r2, 65536n),
-    U32.to_nat((lo .&. 65535 : U32))), n))
-
-# rng.below(n) for the state s that rng.next() stepped to
-def below(+n: Nat, s: W) -> U32:
-  below.of(n, out(s))
-
-def letter(s: String, n: Nat) -> Char:
-  match s n:
-    case SNil{} _:
-      Chr{32}
-    case SCon{c, t} 0n:
-      c
-    case SCon{c, t} 1n+p:
-      letter(t, p)
-
-# The vocabulary as bytes: word v's letters at 16v + j, its length at v
-# ---------------------------------------------------------------------
+import ../../tools/lib/byte-words/words.bend as W
+import ../../tools/lib/byte-words/io.bend as WIO
 
 def NONE() -> U32:
   4294967295
-
-type VS is Type:
-  VS{s: W, vb: Array<U32>}
-
-def lcode(+s1: W, +s2: W) -> U32:
-  Char.to_u32(letter("etaoinshrdlucmfwypvbgkqjxz",
-    U32.to_nat(U32.min(below(26n, s1), below(26n, s2)))))
-
-def vlet(k: Nat, +at: U32, s: W, vb: Array<U32>) -> VS:
-  match k:
-    case 0n:
-      VS{s, vb}
-    case 1n+q:
-      +s1 = step(s)
-      +s2 = step(s1)
-      vlet(q, (at + 1 : U32), s2, Array.set(U32, vb, at, lcode(s1, s2)))
-
-type VG2 is Type:
-  VG2{s: W, vb: Array<U32>, vl: Array<U32>}
-
-def vword2.put(+v: U32, +len: U32, vl: Array<U32>, r: VS) -> VG2:
-  VS{s, vb} = r
-  VG2{s, vb, Array.set(U32, vl, v, len)}
-
-def vocab2(n: Nat, +v: U32, g: VG2) -> VG2:
-  match n:
-    case 0n:
-      g
-    case 1n+q:
-      VG2{+s, vb, vl} = g
-      +s1 = step(s)
-      +s2 = step(s1)
-      +len = (2 + below(9n, s1) + below(4n, s2) : U32)
-      vocab2(q, (v + 1 : U32),
-        vword2.put(v, len, vl, vlet(U32.to_nat(len), (16 * v : U32), s2, vb)))
-
-# Zipf's law in 43-bit fixed point: term r of the harmonic sum is 2^43 /
-# (r + 1), rounded to nearest; cum[r] sums terms 0 .. r (calx: f64)
-
-def two44() -> Nat:
-  Nat.mul(Nat.mul(65536n, 65536n), 4096n)
-
-def term(+r: Nat) -> Nat:
-  Nat.div(Nat.add(Nat.div(two44(), 1n+r), 1n), 2n)
-
-def total(n: Nat, +r: Nat, +tot: Nat) -> Nat:
-  match n:
-    case 0n:
-      tot
-    case 1n+p:
-      total(p, 1n+r, Nat.add(tot, term(r)))
-
-def cums(n: Nat, +r: Nat, +tot: Nat, a: Array<Nat>) -> Array<Nat>:
-  match n:
-    case 0n:
-      a
-    case 1n+p:
-      +t = Nat.add(tot, term(r))
-      cums(p, 1n+r, t, Array.set(Nat, a, U32.from_nat(r), t))
-
-# The draw: x = floor(u * total / 2^53) for u = o >> 11, total's 16-bit
-# digits t0, t1, t2; the product's digits are summed with their carries
-def draw(+t0: Nat, +t1: Nat, +t2: Nat, o: W) -> Nat:
-  W{+h, +l} = o
-  +ul = ((l >> 11n) .|. (h << 21n) : U32)
-  +uh = (h >> 11n : U32)
-  +u0 = U32.to_nat((ul .&. 65535 : U32))
-  +u1 = U32.to_nat((ul >> 16n : U32))
-  +u2 = U32.to_nat((uh .&. 65535 : U32))
-  +u3 = U32.to_nat((uh >> 16n : U32))
-  +c0 = Nat.mul(u0, t0)
-  +c1 = Nat.add(Nat.div(c0, 65536n), Nat.add(Nat.mul(u0, t1), Nat.mul(u1, t0)))
-  +c2 = Nat.add(Nat.div(c1, 65536n),
-    Nat.add(Nat.mul(u0, t2), Nat.add(Nat.mul(u1, t1), Nat.mul(u2, t0))))
-  +c3 = Nat.add(Nat.div(c2, 65536n),
-    Nat.add(Nat.mul(u1, t2), Nat.add(Nat.mul(u2, t1), Nat.mul(u3, t0))))
-  +c4 = Nat.add(Nat.div(c3, 65536n), Nat.add(Nat.mul(u2, t2), Nat.mul(u3, t1)))
-  +c5 = Nat.add(Nat.div(c4, 65536n), Nat.mul(u3, t2))
-  Nat.add(Nat.mul(c5, 134217728n),
-    Nat.add(Nat.mul(Nat.mod(c4, 65536n), 2048n), Nat.div(Nat.mod(c3, 65536n), 32n)))
-
-# The binary search for the first rank whose cum is not below x: lo .. hi
-type S is Type:
-  S{cum: Array<Nat>, lo: U32, hi: U32, x: Nat}
-
-def probe.fin(+lo: U32, +hi: U32, +mid: U32, +x: Nat, r: Array<Nat> & Nat) -> S:
-  (a, +v) = r
-  +go = (lo < hi : U32)
-  +less = Nat.is_lt(v, x)
-  S{a, Bool.pick(U32, go && less, (mid + 1 : U32), lo),
-    Bool.pick(U32, go && Bool.not(less), mid, hi), x}
-
-def probe(st: S) -> S:
-  S{a, +lo, +hi, +x} = st
-  +mid = ((lo + hi) / 2 : U32)
-  probe.fin(lo, hi, mid, x, Array.get(Nat, a, mid))
-
-# 17 halvings cover the 50,000 ranks; once lo = hi a probe changes nothing
-def search(n: Nat, st: S) -> S:
-  match n:
-    case 0n:
-      st
-    case 1n+p:
-      search(p, probe(st))
-
-# The text as bytes, one per U32 slot
-# ------------------------------------
-
-type T is Type:
-  T{vb: Array<U32>, tx: Array<U32>}
-
-# k letters from vb (the next one read in r) into tx at p, the first minus up
-def cp(k: Nat, +b: U32, +p: U32, +up: U32, tx: Array<U32>,
-       r: Array<U32> & U32) -> T:
-  match k:
-    case 0n:
-      (vb, c) = r
-      T{vb, tx}
-    case 1n+q:
-      (vb, +c) = r
-      cp(q, (b + 1 : U32), (p + 1 : U32), 0, Array.set(U32, tx, p, (c - up : U32)),
-        Array.get(U32, vb, (b + 1 : U32)))
-
-type Gen2 is Type:
-  Gen2{s: W, i: U32, t0: Nat, t1: Nat, t2: Nat, vb: Array<U32>,
-       vl: Array<U32>, cum: Array<Nat>, tx: Array<U32>, p: U32}
-
-# after the letters: '.', ',' or "'s" (pu 0, 1, 2), then ' ' or '\n'
-def wput.fin(+s3: W, +i: U32, +t0: Nat, +t1: Nat, +t2: Nat, vl: Array<U32>,
-             cum: Array<Nat>, +p: U32, +len: U32, +pu: U32, r: T) -> Gen2:
-  T{vb, tx} = r
-  +np = Bool.pick(U32, (pu < 2 : U32), 1, Bool.pick(U32, U32.is_eq(pu, 2), 2, 0))
-  +b1 = Bool.pick(U32, U32.is_eq(pu, 0), 46, Bool.pick(U32, U32.is_eq(pu, 1), 44, 39))
-  +q = (p + len : U32)
-  +sep = Bool.pick(U32, U32.is_eq((i % 12 : U32), 11), 10, 32)
-  Gen2{s3, (i + 1 : U32), t0, t1, t2, vb, vl, cum,
-    Array.set(U32, Array.set(U32, Array.set(U32, tx, q, b1), (q + 1 : U32), 115),
-      (q + np : U32), sep),
-    (q + np + 1 : U32)}
-
-def wput.len(+s1: W, +i: U32, +t0: Nat, +t1: Nat, +t2: Nat, vb: Array<U32>,
-             cum: Array<Nat>, tx: Array<U32>, +p: U32, +lo: U32,
-             r: Array<U32> & U32) -> Gen2:
-  (vl, +len) = r
-  +s2 = step(s1)
-  +s3 = step(s2)
-  +up = Bool.pick(U32, U32.is_zero(below(10n, s2)), 32, 0)
-  wput.fin(s3, i, t0, t1, t2, vl, cum, p, len, below(20n, s3),
-    cp(U32.to_nat(len), (16 * lo : U32), p, up, tx,
-      Array.get(U32, vb, (16 * lo : U32))))
-
-def wfound(+s1: W, +i: U32, +t0: Nat, +t1: Nat, +t2: Nat, vb: Array<U32>,
-           vl: Array<U32>, tx: Array<U32>, +p: U32, st: S) -> Gen2:
-  S{cum, +lo, hi, x} = st
-  wput.len(s1, i, t0, t1, t2, vb, cum, tx, p, lo, Array.get(U32, vl, lo))
-
-def word2(g: Gen2) -> Gen2:
-  Gen2{+s, +i, +t0, +t1, +t2, vb, vl, cum, tx, +p} = g
-  +s1 = step(s)
-  wfound(s1, i, t0, t1, t2, vb, vl, tx, p,
-    search(17n, S{cum, 0, 49999, draw(t0, t1, t2, out(s1))}))
-
-# the text grows by doubling, copied into an array twice as deep, when a
-# word (at most 16 bytes) might not fit
-def copy(c: Nat, +i: U32, dst: Array<U32>, r: Array<U32> & U32) -> Array<U32>:
-  match c:
-    case 0n:
-      (src, x) = r
-      dst
-    case 1n+q:
-      (src, +x) = r
-      copy(q, (i + 1 : U32), Array.set(U32, dst, i, x), Array.get(U32, src, (i + 1 : U32)))
-
-def room(full: Bool, +cap: U32, g: Gen2) -> Gen2:
-  match full:
-    case True{}:
-      Gen2{s, i, t0, t1, t2, vb, vl, cum, tx, +p} = g
-      Gen2{s, i, t0, t1, t2, vb, vl, cum,
-        copy(U32.to_nat(p), 0, Array.new(U32, (U32.log2(cap) + 1n : Nat), 0),
-          Array.get(U32, tx, 0)), p}
-    case False{}:
-      g
-
-def gen2(n: Nat, +cap: U32, g: Gen2) -> Gen2:
-  match n:
-    case 0n:
-      g
-    case 1n+q:
-      Gen2{s, i, t0, t1, t2, vb, vl, cum, tx, +p} = g
-      +full = (p + 16 >= cap : U32)
-      gen2(q, Bool.pick(U32, full, (2 * cap : U32), cap),
-        word2(room(full, cap, Gen2{s, i, t0, t1, t2, vb, vl, cum, tx, p})))
 
 # The count: lowercase in place, then runs of a-z hashed (FNV-1a's low 32
 # bits) into an open-addressing table of (start + 1, length, count),
 # doubled at half full, keys compared byte by byte in the text
 # ---------------------------------------------------------------------
 
-def lower(+c: U32) -> U32:
-  Bool.pick(U32, (c >= 65 : U32) && (c <= 90 : U32), (c + 32 : U32), c)
+# the four bytes of word x lowercased (bytes from 128 kept): a byte's low
+# seven bits plus 63 reach bit 7 from 'A' up, plus 37 from '[' up
+def lower4(+x: U32) -> U32:
+  +h = (x .&. 2139062143 : U32)
+  +a = (h + 1061109567 : U32)
+  +z = (h + 623191333 : U32)
+  +m = (a .&. (z .^. 4294967295) .&. (x .^. 4294967295) .&. 2155905152 : U32)
+  (x .|. (m >> 2n) : U32)
 
+# the words from i lowercased in place (the C: a byte at a time)
 def lw(f: Nat, +i: U32, r: Array<U32> & U32) -> Array<U32>:
   match f:
     case 0n:
@@ -286,7 +42,7 @@ def lw(f: Nat, +i: U32, r: Array<U32> & U32) -> Array<U32>:
       tx
     case 1n+q:
       (tx, +c) = r
-      lw(q, (i + 1 : U32), Array.get(U32, Array.set(U32, tx, i, lower(c)), (i + 1 : U32)))
+      lw(q, (i + 1 : U32), Array.get(U32, Array.set(U32, tx, i, lower4(c)), (i + 1 : U32)))
 
 type TH is Type:
   TH{tx: Array<U32>, h: U32}
@@ -298,10 +54,10 @@ def fnvr(k: Nat, +h: U32, +i: U32, r: Array<U32> & U32) -> TH:
       TH{tx, h}
     case 1n+q:
       (tx, +c) = r
-      fnvr(q, ((h .^. c) * 435 : U32), (i + 1 : U32), Array.get(U32, tx, (i + 1 : U32)))
+      fnvr(q, ((h .^. c) * 435 : U32), (i + 1 : U32), W.byte_at(tx, (i + 1 : U32)))
 
 def hash(tx: Array<U32>, +st: U32, +wl: U32) -> TH:
-  fnvr(U32.to_nat(wl), 2216829733, st, Array.get(U32, tx, st))
+  fnvr(U32.to_nat(wl), 2216829733, st, W.byte_at(tx, st))
 
 type T2 is Type:
   T2{tx: Array<U32>, a: U32, b: U32}
@@ -312,10 +68,10 @@ def rd2.b(+a: U32, r: Array<U32> & U32) -> T2:
 
 def rd2.a(+j: U32, r: Array<U32> & U32) -> T2:
   (tx, +a) = r
-  rd2.b(a, Array.get(U32, tx, j))
+  rd2.b(a, W.byte_at(tx, j))
 
 def rd2(tx: Array<U32>, +i: U32, +j: U32) -> T2:
-  rd2.a(j, Array.get(U32, tx, i))
+  rd2.a(j, W.byte_at(tx, i))
 
 type TB is Type:
   TB{tx: Array<U32>, eq: Bool}
@@ -536,7 +292,7 @@ def sstep.c(+i: U32, +L: U32, hm: HM, +n: Nat, +st: U32, r: Array<U32> & U32) ->
 
 def sstep(+i: U32, +L: U32, s: CS) -> CS:
   CS{tx, hm, +n, +st} = s
-  sstep.c(i, L, hm, n, st, Array.get(U32, tx, i))
+  sstep.c(i, L, hm, n, st, W.byte_at(tx, i))
 
 def scan2(f: Nat, +i: U32, +L: U32, s: CS) -> CS:
   match f:
@@ -561,7 +317,7 @@ def mk(k: Nat, +i: U32, acc: String, r: Array<U32> & U32) -> TS:
       TS{tx, String.reverse(acc)}
     case 1n+q:
       (tx, +c) = r
-      mk(q, (i + 1 : U32), SCon{Chr{c}, acc}, Array.get(U32, tx, (i + 1 : U32)))
+      mk(q, (i + 1 : U32), SCon{Chr{c}, acc}, W.byte_at(tx, (i + 1 : U32)))
 
 type RP is Type:
   RP{tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, cs: Array<U32>,
@@ -576,7 +332,7 @@ def rp.c(tx: Array<U32>, ks: Array<U32>, ls: Array<U32>, xs: List<&2, WC>,
          +k: U32, +l: U32, r: Array<U32> & U32) -> RP:
   (cs, +v) = r
   rp.s(ks, ls, cs, xs, v, mk(U32.to_nat(l), (k - 1 : U32), SNil{},
-    Array.get(U32, tx, (k - 1 : U32))))
+    W.byte_at(tx, (k - 1 : U32))))
 
 def rp.l(+j: U32, tx: Array<U32>, ks: Array<U32>, cs: Array<U32>,
          xs: List<&2, WC>, +k: U32, r: Array<U32> & U32) -> RP:
@@ -631,21 +387,23 @@ def report(s: CS) -> String:
 def hm.new() -> HM:
   HM{Array.new(U32, 10n, 0), Array.new(U32, 10n, 0), Array.new(U32, 10n, 0), 1024, 0}
 
-def count(g: Gen2) -> String:
-  Gen2{s, i, t0, t1, t2, vb, vl, cum, tx, +L} = g
+def count(r: Array<U32> & U32) -> String:
+  (tx, +L) = r
   report(scan2(U32.to_nat((L + 1 : U32)), 0, L,
-    CS{lw(U32.to_nat(L), 0, Array.get(U32, tx, 0)), hm.new(), 0n, NONE()}))
+    CS{lw(U32.to_nat(((L + 3) / 4 : U32)), 0, Array.get(U32, tx, 0)), hm.new(), 0n, NONE()}))
 
-def words.go(+n: Nat, g: VG2) -> String:
-  VG2{s, vb, vl} = g
-  +tot = total(50000n, 0n, 0n)
-  count(gen2(n, 1048576, Gen2{s, 0, Nat.mod(tot, 65536n), Nat.mod(Nat.div(tot, 65536n), 65536n),
-    Nat.div(tot, Nat.mul(65536n, 65536n)), vb, vl,
-    cums(50000n, 0n, 0n, Array.new(Nat, 16n, 0n)), Array.new(U32, 20n, 0), 0}))
+# argv[i]: IO.args() starts with the program's own path
+def arg(i: Nat, args: List<String>) -> String:
+  match i args:
+    case 0n x <> t:
+      x
+    case 1n+k x <> t:
+      arg(k, t)
+    case _ Nil{}:
+      ""
 
 def main() -> IO(Unit):
   do IO<Unit>:
     args : List<String> <- IO.args()
-    +n : Nat = Nat.mul(5000000n, List.length(&1, String, args))
-    IO.write(words.go(n, vocab2(50000n, 0, VG2{W{0, 777}, Array.new(U32, 20n, 0),
-      Array.new(U32, 16n, 0)})))
+    text : Array<U32> & U32 <- WIO.read(arg(1n, args))
+    IO.write(count(text))
