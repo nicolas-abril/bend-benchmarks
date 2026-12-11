@@ -84,7 +84,7 @@ programs that make the quick set.
 | `bfs-det-priority` | `bfs-det-priority/main.sml`, `PriorityBFS.sml` | BFS of `randSymmGraph` of 4,000,000 vertices, degree 10 | (not in `exp.json`) | 1.93 s | 1.55 s |
 | `range-tree` | `range-tree/RangeTree.sml`, `main.sml`, mpllib `AugMap` | 1,000,000 points, 50,000 queries | `-n 1000000 -q 1000000` | 2.8 s | 0.75 s |
 | `bfs-tree-entangled-fixed` | `bfs-tree-entangled-fixed/main.sml`, `NondetBFS.sml` | BFS with path lists on `randSymmGraph` of 2,000,000 vertices, degree 10 | (not in `exp.json`) | 1.15 s | 0.96 s |
-| `interval-tree` | `interval-tree/IntervalTree.sml`, `main.sml` | 1,000,000 intervals, 50,000 stab queries | (not in `exp.json`; default `-n 1000000 -q 10000`) | 2.2 s | 0.32 s |
+| `interval-tree` | `interval-tree/IntervalTree.sml`, `main.sml` | 1,000,000 intervals, 50,000 stab queries | (not in `exp.json`; default `-n 1000000 -q 10000`) | 0.43 s | 0.08 s |
 | `interval-tree-old` | `interval-tree-old/new-main.sml`, `IntervalTree.sml`, mpllib `AugMap` | 1,000,000 intervals, 100 report-all queries | (not in `exp.json`; default `-n 1000000 -q 100`) | 1.1 s | 0.21 s |
 | `max-indep-set` | `max-indep-set/MIS.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | MIS of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.69 s | 0.53 s |
 | `low-d-decomp` | `low-d-decomp/ldd-alt.sml`, `main.sml`, mpllib `AdjacencyInt`, `Shuffle` | LDD (b = 0.3) of `randSymmGraph` of 4,000,000 vertices, degree 10 | `rmat-10M-symm-bin` | 1.18 s | 0.39 s |
@@ -2305,9 +2305,10 @@ is a treap join: at more than 100 intervals it exposes the roots of both trees
 (`hash64_2` of the key) on top, joining its inner side with the other tree;
 `make_node` sets a node's aug to the largest end below it, or makes a chunk at
 100 intervals or fewer. The queries are `SeqBasis.tabulate 1`, in parallel:
-`stab_count` runs the two sides of every node in parallel (`ForkJoin.par`),
-skipping the left side when its aug is at most x and the right when x is at
-most the key, and counts a chunk's intervals one by one. Prints what
+`stab_count` runs the two sides of every node (MaPLe: in parallel with
+`ForkJoin.par`; see the deviations), skipping the left side when its aug is at
+most x and the right when x is at most the key, and counts a chunk's intervals
+one by one. Prints what
 `main.sml` prints: n, q, the impl, the leaf size, and the total, minimum,
 rounded average and maximum of the counts.
 
@@ -2321,20 +2322,37 @@ Deviations:
   `Seq.tabulate` over the tree, which copies exactly such a slice (every tree
   here holds a contiguous run of the sorted intervals), so the port makes the
   slice instead. A node also keeps the start of its run (to make those slices).
-- Before the queries, every chunk's intervals are copied into the tree as a
-  list (one parallel pass, not in MaPLe), so that the queries share only the
-  tree: reading the chunks from the shared array needs an `Array.fork` at every
-  node of every query, and those forks of one array from all lanes made the
-  queries slower on 10 threads than on 1. A chunk's count still walks its
-  intervals one by one.
+- The queries read each chunk's intervals from the sorted array (two `U32`
+  slots an interval, start then end), as MaPLe's chunks are slices of its
+  sorted sequence: the array is shared by the queries' parallel loop with
+  `Array.fork` and `Array.join`. `stab_count` runs a node's two sides one after
+  the other, the left first; the 50,000 queries are the parallel loop. Running
+  the two sides as parallel calls (a variant measured, not kept)
+  needs an `Array.fork` of the one array at every node where neither side is
+  skipped, and each fork and join updates the array's reference count from
+  every lane: on a cluster mini that variant took 0.45 s at 1 thread and 0.82 s
+  at 10 (26.5G cycles), where the sequential sides take 0.43 s and 0.08 s.
+  A node with one side skipped forks nothing in either version.
+- The first port (in git at eae8140) copied every chunk's intervals
+  into the tree as a cons list before the queries (one parallel pass, not in
+  MaPLe), so that the queries shared only the tree: 1.45 s at 1 thread and
+  0.27 s at 10 on bendlang/bend main 7b935ffd (58 MB peak), against the array
+  port's 0.43 s and 0.08 s (21 MB). It is not kept: the list copy was a
+  workaround, not a workload of the benchmark.
 - The sums of the counts (`Seq.reduce`) are one sequential loop over the
   50,000 counts. The `tick:` timing lines are not printed; `-impl search` is not
   ported.
 - Size: five times `main.sml`'s default of 10,000 queries (the harness does not
   run `interval-tree`), so that one thread takes about two seconds.
 
-Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.17 s, but it
-counts with two binary searches per query (`#{k <= x} - #{v <= x}` over the
+Times (a cluster mini, M4, median of 5, wall seconds at 1 / 10 threads):
+bendlang/bend main 7b935ffd 0.43 / 0.08 (9.3G instructions, 1.9G cycles at 1
+thread), nicolas-abril/bend `opt/integration` 9bce56e6 0.28 / 0.05 (5.2G, 1.2G);
+the list port 1.45 / 0.27 and 0.72 / 0.13. Peak memory 21 MB (the list port 58
+MB on main, 37 MB on integration).
+
+Reference: C (`reference/c/main.c`, sequential, `cc -O2`) takes 0.13 s on the
+same mini (0.17 s locally), but it counts with two binary searches per query (`#{k <= x} - #{v <= x}` over the
 sorted starts and ends), not a tree: it checks the counts, which do not depend
 on the tree.
 

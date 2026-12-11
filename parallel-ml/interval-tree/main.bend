@@ -17,16 +17,18 @@
 # the roots of the two trees (a chunk splits at its middle), and builds nodes
 # (aug = the largest end below) or, at 100 intervals or fewer, chunks. The
 # queries (SeqBasis.tabulate 1, in parallel): stab_count descends both sides
-# of every node in parallel (ForkJoin.par), skipping the left when its aug is
-# at most x and the right when x is at most the key, and counts a chunk's
-# intervals one by one. Prints what main.sml prints (minus its timing lines).
+# of every node (MaPLe: in parallel with ForkJoin.par; here one after the
+# other), skipping the left when its aug is at most x and the right when x is
+# at most the key, and counts a chunk's intervals one by one. Prints what
+# main.sml prints (minus its timing lines).
 #
-# The tree is a Bend datatype. While it is built, a chunk is a slice (start,
-# length) of the sorted intervals, which are two slots of one array (start,
-# end); for the queries, each chunk's intervals are copied into the tree as a
-# list (in parallel), so that the queries share only the tree. The array is
-# shared between the sides of every fork with Base's @unsafe Array.fork and
-# Array.join; it is only read after the sort.
+# The tree is a Bend datatype; a chunk is a slice (start, length) of the
+# sorted intervals, which are two slots of one array (start, end), as MaPLe's
+# chunks are slices of its sorted sequence (or tabulated copies of one). The
+# queries read the chunks from that array: it is shared between the sides of
+# every fork (of the build and of the queries' tabulate) with Base's @unsafe
+# Array.fork and Array.join; it is only read after the sort. stab_count runs a
+# node's two sides one after the other: the queries are the parallel loop.
 
 import Base
 
@@ -965,133 +967,104 @@ def make_tree(+n: U32, a: Array<U32>) -> AT:
   +m = (1 + (n - 1) / 100 : U32)
   make_tree.at(U32.is_le(m, 10), n, m, a)
 
-# The tree for the queries
-# ------------------------
-
-# a chunk's intervals, in order
-type CL is Data:
-  CNil{}
-  CCons{k: U32, v: U32, t: CL}
-
-type QT is Data:
-  QEmpty{}
-  QChunk{n: U32, es: CL}
-  QNode{l: QT, r: QT, k: U32, v: U32, a: U32, n: U32}
-
-@unsafe
-def cl.v(+k: Nat, +j: U32, +t: CL, +kk: U32, r: Array<U32> & U32) -> Array<U32> & CL:
-  (a, +v) = r
-  cl(k, (j - 1 : U32), CCons{kk, v, t}, a)
-
-def cl.k(+k: Nat, +j: U32, +t: CL, r: Array<U32> & U32) -> Array<U32> & CL:
-  (a, +kk) = r
-  cl.v(k, j, t, kk, a[(2 * j + 1 : U32)])
-
-# the list of intervals j, j - 1, ..., j - k + 1, consed onto t
-@unsafe
-def cl(+k: Nat, +j: U32, +t: CL, a: Array<U32>) -> Array<U32> & CL:
-  match k:
-    case 0n:
-      (a, t)
-    case 1n+p:
-      cl.k(p, j, t, a[(2 * j : U32)])
-
-def mat.chunk(+n: U32, q: Array<U32> & CL) -> Array<U32> & QT:
-  (a, +es) = q
-  (a, QChunk{n, es})
-
-def mat.join(+k: U32, +v: U32, +g: U32, +n: U32, l: Array<U32> & QT, r: Array<U32> & QT) -> Array<U32> & QT:
-  (a0, +tl) = l
-  (a1, +tr) = r
-  (Array.join(U32, a0, a1), QNode{tl, tr, k, v, g, n})
-
-@unsafe
-def mat.node(+l: IT, +r: IT, +k: U32, +v: U32, +g: U32, +n: U32, f: Array<U32> & Array<U32>) -> Array<U32> & QT:
-  (a0, a1) = f
-  x y = mat(l, a0) mat(r, a1)
-  mat.join(k, v, g, n, x, y)
-
-# the tree with each chunk's intervals copied into it, in parallel
-@unsafe
-def mat(+t: IT, a: Array<U32>) -> Array<U32> & QT:
-  match t:
-    case Empty{}:
-      (a, QEmpty{})
-    case Chunk{+s, +n}:
-      mat.chunk(n, cl(U32.to_nat(n), (s + n - 1 : U32), CNil{}, a))
-    case Node{+l, +r, +k, +v, +g, +n, _}:
-      mat.node(l, r, k, v, g, n, Array.fork(U32, a))
-
 # stab_count
 # ----------
 
 def hit(+x: U32, +k: U32, +v: U32) -> U32:
   Bool.to_u32(Bool.and(U32.is_ge(x, k), U32.is_lt(x, v)))
 
-# a chunk's intervals holding x, one by one
-def cs(+es: CL, +x: U32, +c: U32) -> U32:
-  match es:
-    case CNil{}:
-      c
-    case CCons{+k, +v, +t}:
-      cs(t, x, (c + hit(x, k, v) : U32))
-
-def cmax(+es: CL, +acc: U32) -> U32:
-  match es:
-    case CNil{}:
-      acc
-    case CCons{_, +v, +t}:
-      cmax(t, U32.max(acc, v))
-
-# get_aug_val (aug_zero: 0, below every end)
-def qaug(+t: QT) -> U32:
-  match t:
-    case QEmpty{}:
-      0
-    case QChunk{_, +es}:
-      cmax(es, 0)
-    case QNode{_, _, _, _, +g, _}:
-      g
+@unsafe
+def cs.v(+k: Nat, +j: U32, +x: U32, +c: U32, +kk: U32, r: Array<U32> & U32) -> Array<U32> & U32:
+  (a, +v) = r
+  cs(k, (j + 1 : U32), x, (c + hit(x, kk, v) : U32), a)
 
 @unsafe
-def stab.at(skip: Bool, +t: QT, +x: U32) -> U32:
-  match skip:
-    case True{}:
-      0
-    case False{}:
-      stab(t, x)
+def cs.k(+k: Nat, +j: U32, +x: U32, +c: U32, r: Array<U32> & U32) -> Array<U32> & U32:
+  (a, +kk) = r
+  cs.v(k, j, x, c, kk, a[(2 * j + 1 : U32)])
 
-# stab_count t x: a node's two sides in parallel (the left skipped when its
-# aug is at most x, the right when x is at most the key)
+# a chunk's intervals, a[j, j + k) of the sorted array, holding x, one by one
 @unsafe
-def stab(+t: QT, +x: U32) -> U32:
+def cs(+k: Nat, +j: U32, +x: U32, +c: U32, a: Array<U32>) -> Array<U32> & U32:
+  match k:
+    case 0n:
+      (a, c)
+    case 1n+p:
+      cs.k(p, j, x, c, a[(2 * j : U32)])
+
+def stab.add(+m: U32, r: Array<U32> & U32) -> Array<U32> & U32:
+  (a, +p) = r
+  (a, (p + m : U32))
+
+@unsafe
+def stab.seq(+r: IT, +x: U32, q: Array<U32> & U32) -> Array<U32> & U32:
+  (a, +p) = q
+  stab.add(p, stab(r, x, a))
+
+# the sides not skipped, the left first; a skipped side counts 0
+@unsafe
+def stab.sides(skip_l: Bool, skip_r: Bool, +l: IT, +r: IT, +x: U32, a: Array<U32>) -> Array<U32> & U32:
+  match skip_l skip_r:
+    case True{} True{}:
+      (a, 0)
+    case True{} False{}:
+      stab(r, x, a)
+    case False{} True{}:
+      stab(l, x, a)
+    case False{} False{}:
+      stab.seq(r, x, stab(l, x, a))
+
+@unsafe
+def stab.node(+l: IT, +r: IT, +k: U32, +v: U32, +x: U32, q: Array<U32> & U32) -> Array<U32> & U32:
+  (a, +gl) = q
+  stab.add(hit(x, k, v), stab.sides(U32.is_le(gl, x), U32.is_le(x, k), l, r, x, a))
+
+# stab_count t x: a node's two sides (the left skipped when its aug is at
+# most x, the right when x is at most the key), one after the other (MaPLe:
+# ForkJoin.par; see parallel-ml/README.md); a chunk counts its intervals in
+# the sorted array one by one
+@unsafe
+def stab(+t: IT, +x: U32, a: Array<U32>) -> Array<U32> & U32:
   match t:
-    case QEmpty{}:
-      0
-    case QChunk{_, +es}:
-      cs(es, x, 0)
-    case QNode{+l, +r, +k, +v, _, _}:
-      p q = stab.at(U32.is_le(qaug(l), x), l, x) stab.at(U32.is_le(x, k), r, x)
-      (p + hit(x, k, v) + q : U32)
+    case Empty{}:
+      (a, 0)
+    case Chunk{+s, +n}:
+      cs(U32.to_nat(n), s, x, 0, a)
+    case Node{+l, +r, +k, +v, _, _, _}:
+      stab.node(l, r, k, v, x, aug(l, a))
 
 # The queries: SeqBasis.tabulate 1 (0, q), query i at gen_query i
 # ---------------------------------------------------------------
 
 # the tree, n
 type TN is Data:
-  TN{t: QT, n: U32}
+  TN{t: IT, n: U32}
 
-def q.loop(+k: Nat, +i: U32, +e: TN, res: Array<U32>) -> Array<U32>:
+def w.split(w: With<Array<U32>>) -> With<Array<U32>> & With<Array<U32>>:
+  with.split(~Array<U32>, ~a.split, w)
+
+def w.join(l: With<Array<U32>>, r: With<Array<U32>>) -> With<Array<U32>>:
+  with.join(~Array<U32>, ~a.join, l, r)
+
+@unsafe
+def q.put(+k: Nat, +i: U32, +e: TN, res: Array<U32>, r: Array<U32> & U32) -> With<Array<U32>>:
+  (a, +c) = r
+  q.loop(k, (i + 1 : U32), e, With{res[i] <- c, a})
+
+# queries [i, i + k): res holds the counts, a the sorted intervals
+@unsafe
+def q.loop(+k: Nat, +i: U32, +e: TN, w: With<Array<U32>>) -> With<Array<U32>>:
   match k:
     case 0n:
-      res
+      w
     case 1n+p:
       match e:
         case TN{+tr, +n}:
-          q.loop(p, (i + 1 : U32), e, res[i] <- stab(tr, rr(1, 1000000000, (2 * n + i : U32))))
+          With{res, a} = w
+          q.put(p, i, e, res, stab(tr, rr(1, 1000000000, (2 * n + i : U32)), a))
 
-def q.body(+e: TN, +lo: U32, +hi: U32, res: Array<U32>) -> Array<U32>:
-  q.loop(U32.to_nat((hi - lo : U32)), lo, e, res)
+def q.body(+e: TN, +lo: U32, +hi: U32, w: With<Array<U32>>) -> With<Array<U32>>:
+  q.loop(U32.to_nat((hi - lo : U32)), lo, e, w)
 
 # Output
 # ------
@@ -1134,16 +1107,13 @@ def report(+n: U32, +q: U32, r: HM) -> String:
 # Driver
 # ------
 
-def run.q(+n: U32, +q: U32, res: Array<U32>) -> String:
+def run.q(+n: U32, +q: U32, w: With<Array<U32>>) -> String:
+  With{res, a} = w
   report(n, q, sums(U32.to_nat(q), 0, 0, 4294967295, 0, res))
-
-def run.mat(+n: U32, +q: U32, r: Array<U32> & QT) -> String:
-  (a, +t) = r
-  run.q(n, q, pfor(~Array<U32>, ~TN, ~a.split, ~a.join, ~q.body, TN{t, n}, 1, 0, q, Array.new(U32, depth(U32.max(q, 2)), 0)))
 
 def run.tree(+n: U32, +q: U32, r: AT) -> String:
   AT{a, +t} = r
-  run.mat(n, q, mat(t, a))
+  run.q(n, q, pfor(~With<Array<U32>>, ~TN, ~w.split, ~w.join, ~q.body, TN{t, n}, 1, 0, q, With{Array.new(U32, depth(U32.max(q, 2)), 0), a}))
 
 def run(+n: U32, +q: U32) -> String:
   run.tree(n, q, make_tree(n, sort(n, pfor(~Array<U32>, ~U32, ~a.split, ~a.join, ~seg.body, 0, 5000, 0, n, Array.new(U32, depth((2 * n : U32)), 0)))))
