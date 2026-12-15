@@ -1,0 +1,4 @@
+# Both programs: the encoder sorts a list mixing leaves and inner nodes by
+# weight, the decoder walks a tree by the bits of its input.
+huff_enc/main.bend
+huff_dec/main.bend

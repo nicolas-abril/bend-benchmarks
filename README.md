@@ -27,10 +27,15 @@ Bend's `String` and `List` handling) and `osprey/listops/bend/listops-array.bend
 added spelling prints its expected output on bendlang/bend main 7b935ffd and
 nicolas-abril/bend `opt/integration` 9bce56e6 at one thread, the parallel ones also
 at ten.
+`tacle/` and `operf-micro/` (2026-12-15) add three programs whose hot `match` is on a
+datatype's tag with no pattern: TACLeBench's Huffman encoder and decoder, and
+operf-micro's array of optional values; also kept out of the 233 (checked on
+bendlang/bend main 7b935ffd and nicolas-abril/bend `opt/integration` 3487eead: 3 of 3
+at one thread).
 
-`run.py` runs a core set of 76 (88 with `closures/`, `scimark/` and `calx/`) by default: one program per kind of work, so that
+`run.py` runs a core set of 76 (91 with `closures/`, `scimark/`, `calx/`, `tacle/` and `operf-micro/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
-which programs are core and why the others are left out; `--set all` runs all 262.
+which programs are core and why the others are left out; `--set all` runs all 265.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -51,6 +56,8 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 | `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
 | `scimark/` | SciMark 2.0, its five kernels: FFT, SOR, Monte Carlo, sparse matrix-vector product, LU with pivoting | 3 / 5 | SciMark's C; a `float` copy of its kernels with a driver, which made `expected.txt` | NIST SciMark 2.0 (ANSI C, `scimark2_1c.zip`), public domain |
 | `calx/` | ten programs of calx's suite: a CSV report, log analysis, building and splitting text, many small objects, hash maps, sorting, word count; parallel mandelbrot, spectral-norm and a float sum (`files` not ported: Bend's IO cannot make or remove folders and files) | 4 / 10 | C, Calx, Go, Rust, Python; `float` copies of the parallel C; `inputs.c`, calx's input generator in C | ellipog/calx `bench/suite`, MIT |
+| `tacle/` | TACLeBench's Huffman encoder (a list of leaves and inner nodes sorted by weight) and decoder (a tree walked by the input's bits) | 2 / 2 | TACLeBench's C; copies with a driver that runs them many times, which made `expected.txt` | tacle/tacle-bench, David Bourgin's conditions (his name in each file's header) |
+| `operf-micro/` | operf-micro's `nullable_array`: summing an array of optional values, 30% present at random | 1 / 1 | operf-micro's OCaml; a copy as a program, which made `expected.txt` | OCamlPro/operf-micro, MIT |
 | `respelled/` | programs from the suites above written the way current Bend reads best: `queens` (3 versions), `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 0 / 10 | the program they respell | the bend2 optimisation work |
 | `closures/` | programs that pass lambdas to defs: the closure spellings of parallel-ml's palindrome, wc and delaunay-animation, and six written for the suite (bind chains, a lambda through two defs, a continuation a recursion passes on, Base's searches, a parallel loop with a lambda body, and a closure-free control), each but the control with a helper-def spelling | 5 / 14 (9 closure spellings, 5 `helpers.bend`) | the helper-def spellings | parallel-ml ports (MIT); the rest this repository, MIT |
 | `tools/` | `run.py` (build, run and check), `import.py` (how the first four suites were imported) | | | this repository, MIT |
@@ -58,13 +65,13 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 Each suite's `ORIGIN.md` gives the exact upstream commit and licence of every file,
 and its `README.md` lists, per program, the size it runs at, every deviation from
 the original and how `expected.txt` was checked. The ports in `koka-extra/`,
-`awfy/`, `kostya/`, `clbg/`, `parallel-ml/`, `polybench/`, `scimark/` and `calx/` were written for this
-repository.
+`awfy/`, `kostya/`, `clbg/`, `parallel-ml/`, `polybench/`, `scimark/`, `calx/`, `tacle/` and `operf-micro/` were written for
+this repository.
 
 ## Running
 
     python3 tools/run.py ~/path/to/bend2-checkout                 # the 76 core programs, one thread, GPU off
-    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 262
+    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 265
     python3 tools/run.py ~/path/to/bend2-checkout --filter perceus --time
     python3 tools/run.py ~/path/to/bend2-checkout --threads 10 --gpu on
     python3 tools/run.py ~/path/to/bend2-checkout --set all --list  # print the selection only
