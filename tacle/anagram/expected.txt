@@ -1,0 +1,1 @@
+runs 12000 anagrams 156000 hash 3770271000

@@ -1,4 +1,47 @@
-# Both programs: the encoder sorts a list mixing leaves and inner nodes by
-# weight, the decoder walks a tree by the bits of its input.
+# The TACLeBench programs whose kind of work the collection had no program for:
+# huff_enc (a list mixing leaves and inner nodes sorted by weight) and huff_dec
+# (a tree walked by the input's bits), rijndael_enc (a table-driven block
+# cipher: byte extraction, table lookups and xors over word state), gsm_dec
+# (saturating 16-bit fixed-point speech DSP), cosf (a float math library working
+# on the float's bits: integer tests, branchy argument reduction), mpeg2 (block
+# motion estimation: sums of absolute differences with early exits), statemate
+# (generated statechart code: flags copied between modules, a bit list, nested
+# switches), powerwindow (generated Simulink/Stateflow controllers stepped over
+# record state), ammunition (byte-at-a-time multi-precision arithmetic and
+# string conversion) and debie (an embedded instrument controller: many small
+# record and buffer updates in a branchy state machine).
+# Left out of core:
+# - sorting and searching: bsort, insertsort, bitonic, quicksort (the sorts of
+#   awfy, koka-extra, calx and parallel-ml), binarysearch (a 4-step search);
+# - small integer loops and recursion: fac, recursion (call overhead, as
+#   osprey's fib and ackermann), prime (trial division), countnegative,
+#   matrix1 (polybench's loop nests), bitcount (bit tricks, as awfy's and
+#   osprey's), isqrt (a register-only bit loop);
+# - float loop nests and DSP: deg2rad, rad2deg (one float loop), complex_updates,
+#   iir, fir2dim, filterbank, lms, ludcmp, minver, st (the kind of polybench and
+#   scimark), fft (scimark's FFT, here fixed-point), jfdctint (straight-line
+#   integer arithmetic on an 8 x 8 block), fmref, audiobeam (float filters, as
+#   polybench's, with cosf's math library), cubic and rosace/thread2 (cosf's
+#   fdlibm code again), rosace/thread1 (a scalar float control loop);
+# - the other ciphers and hashes: rijndael_dec (rijndael_enc's inverse), md5,
+#   sha, ndes (32-bit word mixing and table lookups, as rijndael_enc);
+# - the other codecs: adpcm_enc, adpcm_dec, g723_enc, gsm_enc (fixed-point
+#   speech DSP, as gsm_dec), cjpeg_transupp, cjpeg_wrbmp (byte-buffer copies and
+#   stores), h264_dec (per-pixel integer index arithmetic), pm (float template
+#   matching, as the float kernels);
+# - the other control code: petrinet, lift (guard chains and a controller step,
+#   as statemate and powerwindow), papabench/autopilot and fly_by_wire (embedded
+#   controllers on simulated hardware, as debie);
+# - anagram (a dictionary search with bit-packed letter counts) and dijkstra (a
+#   list queue walked on every insert, as parallel-ml's graph programs and
+#   koka-extra's lists).
 huff_enc/main.bend
 huff_dec/main.bend
+rijndael_enc/main.bend
+gsm_dec/main.bend
+cosf/main.bend
+mpeg2/main.bend
+statemate/main.bend
+powerwindow/main.bend
+ammunition/main.bend
+debie/main.bend

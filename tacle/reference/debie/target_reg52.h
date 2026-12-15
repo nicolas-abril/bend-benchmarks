@@ -1,0 +1,43 @@
+/* Origin: TACLeBench, github.com/tacle/tacle-bench @ c6a0d73e47
+   (bench/parallel/DEBIE/code/harness/target_reg52.h), copied unchanged below this comment
+   (all files of code/, code/harness/ and code/arch/x86/ are in this one
+   directory, as the x86 build.sh include paths see them).
+   Licence: the debie1 Terms of Use of May 2014, terms_of_use-2014-05.pdf beside
+   this file (see README.txt); they replace the older notice in the header below. */
+
+/*------------------------------------------------------------------------------
+
+      Copyright (C) 1998 : Space Systems Finland Ltd.
+
+   Space Systems Finland Ltd (SSF) allows you to use this version of
+   the DEBIE-I DPU software for the specific purpose and under the
+   specific conditions set forth in the Terms Of Use document enclosed
+   with or attached to this software. In particular, the software
+   remains the property of SSF and you must not distribute the software
+   to third parties without written and signed authorization from SSF.
+
+      System Name:   DEBIE DPU SW
+      Module     :   target_reg52.h
+
+   Definitions for 80C32 Special Function Registers to be used
+   in portable parts of the DEBIE DPU software.
+
+   This "null" (DNI) version declares these Special Function Registers
+   as global "unsigned char" variables.
+
+   Created for the DEBIE-I WCET benchmark program. Not based directly
+   on any SSF sources.
+
+  - * --------------------------------------------------------------------------
+*/
+
+
+#ifndef TARGET_REG52_H
+#define TARGET_REG52_H
+
+
+extern unsigned char EA;
+/* Interrupt enable register. */
+
+
+#endif

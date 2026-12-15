@@ -42,9 +42,22 @@ lists what was not ported and why (`format`, and two numerical programs that bre
 single precision). Also kept out of the 233; checked on bendlang/bend main 7b935ffd and
 nicolas-abril/bend `opt/integration` 8ffe1f67: 37 of 37 at one thread.
 
-`run.py` runs a core set of 76 (94 with `closures/`, `scimark/`, `calx/`, `tacle/` and `operf-micro/`) by default: one program per kind of work, so that
+Later on 2026-12-15 `tacle/` grew to the whole of TACLeBench that Bend can express and
+its licences allow (57 programs, 55 of them new): all 29 kernels (sorts, searches,
+float and fixed-point DSP, matrix kernels, fdlibm's float math, MD5, SHA), 21 of the 23
+sequential programs (speech, image and video codecs, AES, DES, statecharts, a Petri
+net, Dijkstra, anagrams, ammunition's bignums), both apps (a lift and a power-window
+controller), and from the parallel set DEBIE, ROSACE's two meaningful threads and
+PapaBench's autopilot and fly-by-wire, each repeated over a varied input to run about a
+second; `tacle/README.md` lists what was not ported and why (`epic` and `susan` for
+their licences, three ROSACE threads that compute nothing on their own, and `test/`'s
+three analyser tests). Also kept out of the 233; checked on bendlang/bend main 7b935ffd
+(57 of 57 at one thread) and nicolas-abril/bend `opt/integration` 8ffe1f67 (56 of 57:
+clang crashes in its backend on the C that integration emits for `tacle/debie`).
+
+`run.py` runs a core set of 76 (102 with `closures/`, `scimark/`, `calx/`, `tacle/` and `operf-micro/`) by default: one program per kind of work, so that
 a test run stays short and does not repeat itself. Each suite's `core.txt` says
-which programs are core and why the others are left out; `--set all` runs all 301.
+which programs are core and why the others are left out; `--set all` runs all 356.
 
 Every source file starts with a header naming its origin, its licence and whether
 it was changed. Data files (`expected.txt`, `bench.json`, READMEs) have no header;
@@ -65,7 +78,7 @@ the `ORIGIN.md` of their directory covers them. Licences are in `LICENSES/`.
 | `polybench/` | PolyBench/C 4.2.1, all 30 loop-nest kernels | 4 / 30 | the PolyBench C, built to print the port's hash | PolyBench/C 4.2.1-beta, Ohio State licence |
 | `scimark/` | SciMark 2.0, its five kernels: FFT, SOR, Monte Carlo, sparse matrix-vector product, LU with pivoting | 3 / 5 | SciMark's C; a `float` copy of its kernels with a driver, which made `expected.txt` | NIST SciMark 2.0 (ANSI C, `scimark2_1c.zip`), public domain |
 | `calx/` | ten programs of calx's suite: a CSV report, log analysis, building and splitting text, many small objects, hash maps, sorting, word count; parallel mandelbrot, spectral-norm and a float sum (`files` not ported: Bend's IO cannot make or remove folders and files) | 4 / 10 | C, Calx, Go, Rust, Python; `float` copies of the parallel C; `inputs.c`, calx's input generator in C | ellipog/calx `bench/suite`, MIT |
-| `tacle/` | TACLeBench's Huffman encoder (a list of leaves and inner nodes sorted by weight) and decoder (a tree walked by the input's bits) | 2 / 2 | TACLeBench's C; copies with a driver that runs them many times, which made `expected.txt` | tacle/tacle-bench, David Bourgin's conditions (his name in each file's header) |
+| `tacle/` | TACLeBench, the WCET suite: small integer and float kernels (sorts, searches, filters, FFT, matrix inversion, fdlibm's `cosf`, MD5, SHA), speech, image and video codecs (ADPCM, G.723, GSM, JPEG, H.264, MPEG-2 motion estimation), AES and DES, Huffman coding, generated control code (statecharts, Simulink, a Petri net), and three embedded controllers (DEBIE, ROSACE, PapaBench) on simulated hardware (`epic` and `susan` not ported: their licences) | 10 / 57 | TACLeBench's C; copies with a driver that runs them many times over a varied input, which made `expected.txt` | tacle/tacle-bench at c6a0d73e47; a licence per program (free-use notices, MIT, BSD, ISC, IJG, GPL, LGPL, the debie1 terms; see `tacle/ORIGIN.md`) |
 | `operf-micro/` | operf-micro, OCamlPro's OCaml micro-benchmarks: lists, a sieve, Hamming numbers, BDDs, Boyer's prover, Knuth-Bendix completion, arrays of optional values, FFTs, almabench, nucleic, Kahan sums, closures in records, numerical analysis (k-means, LU, Levinson-Durbin, a small neural network) | 4 / 37 | operf-micro's OCaml; copies that run it as a program, in single precision where the port is F32, which made `expected.txt` | OCamlPro/operf-micro, MIT; its OCaml test-suite programs INRIA's QPL 1.0; Akinori ABE's (MIT); lens.ml Alessandro Strada's (MIT) |
 | `respelled/` | programs from the suites above written the way current Bend reads best: `queens` (3 versions), `powmod`, `factorial`, `exprtree`, `pascal`, `isqrt`, `mutual`, `listops` | 0 / 10 | the program they respell | the bend2 optimisation work |
 | `closures/` | programs that pass lambdas to defs: the closure spellings of parallel-ml's palindrome, wc and delaunay-animation, and six written for the suite (bind chains, a lambda through two defs, a continuation a recursion passes on, Base's searches, a parallel loop with a lambda body, and a closure-free control), each but the control with a helper-def spelling | 5 / 14 (9 closure spellings, 5 `helpers.bend`) | the helper-def spellings | parallel-ml ports (MIT); the rest this repository, MIT |
@@ -80,7 +93,7 @@ this repository.
 ## Running
 
     python3 tools/run.py ~/path/to/bend2-checkout                 # the 76 core programs, one thread, GPU off
-    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 301
+    python3 tools/run.py ~/path/to/bend2-checkout --set all       # all 356
     python3 tools/run.py ~/path/to/bend2-checkout --filter perceus --time
     python3 tools/run.py ~/path/to/bend2-checkout --threads 10 --gpu on
     python3 tools/run.py ~/path/to/bend2-checkout --set all --list  # print the selection only

@@ -1,0 +1,89 @@
+The Terms of Use of TACLeBench's DEBIE benchmark (the debie1 benchmark),
+github.com/tacle/tacle-bench, bench/parallel/DEBIE/terms_of_use-2014-05.pdf
+(a signed scan; a copy is in tacle/reference/debie/). They cover
+tacle/reference/debie/ and the Bend port tacle/debie/main.bend, which is
+software derived from the debie1 benchmark by translation. Transcribed text:
+
+                DISTRIBUTION AND USE OF THE debie1 BENCHMARK PROGRAM
+
+The on-board software for the DEBIE-1 instrument, a satellite-mounted detector
+of micro-meteoroids and space debris, was developed by Space Systems Finland
+Ltd under contract(1) to Patria Aviation Oy with the European Space Agency
+(ESA) as the end customer. The DEBIE-1 instrument, with this software, was
+flown on ESA's first PROBA satellite.
+
+With the permission of Space Systems Finland Ltd, a copy of the DEBIE-1
+software was reduced and converted by Tidorum Ltd into a portable program for
+use as a benchmark for testing, evaluating, and comparing development and
+verification tools for embedded real-time programs. Such tools include
+cross-compilers, program visualization tools, static-analysis tools, and
+dynamic-analysis tools. This benchmark program is called the "debie1
+benchmark". It is a derived product of the DEBIE-1 on-board software.
+
+Patria Aviation Oy, Space Systems Finland Ltd, and Tidorum Ltd hereby allow
+anyone, without compensation of any form, to use, copy, distribute, and
+publish the debie1 benchmark, to create derived software by modification or
+translation of the debie1 benchmark, and to use, copy, distribute, and publish
+such derived software, all under the following conditions:
+
+  A. The debie1 benchmark or derived software shall not be used, in whole or
+     in part, to operate any space-based instrument for the detection of
+     micro-meteoroids or space debris or both. Violation of this condition
+     makes the violator liable for financial compensation to Patria Aviation
+     Oy and Space Systems Finland Ltd.
+
+  B. Any publication of any part of the debie1 benchmark or derived software
+     or of any data obtained by using the debie1 benchmark or derived software
+     (including but not limited to results of tests or analyses) shall include
+     the information that the software is based on the DEBIE-1 on-board
+     software developed by Space Systems Finland Ltd for Patria Aviation Oy.
+
+  C. Any distribution of the debie1 benchmark or derived software shall
+     include provenance text in the source code or in a visible and readable
+     "read me" file. The provenance text shall:
+     (1) credit Patria Aviation Oy and Space Systems Finland Ltd as the
+     developers of the DEBIE-1 instrument and its on-board software,
+     respectively, and
+     (2) for derived software explain that the software has been extracted,
+     modified, and/or translated, as the case may be, and is not the original
+     or complete form of the software.
+
+  D. The debie1 benchmark is released "as is" with no claim or guarantee that
+     it is apt or useful for any specific purpose. Neither Patria Aviation Oy
+     nor Space Systems Finland Ltd nor Tidorum Ltd accepts any responsibility
+     or liability for direct or indirect damages that may result from any use
+     of the debie1 benchmark or derived software. All use of the debie1
+     benchmark or derived software is at the user's own risk and cost. Neither
+     Patria Aviation Oy nor Space Systems Finland Ltd nor Tidorum Ltd are
+     obliged to supply any form of technical support to the users, nor to
+     provide the users with updates or corrections to the debie1 benchmark,
+     nor are these companies obliged to maintain any download site or archive
+     for it nor to answer or fulfil any requests to supply it.
+
+  E. Any redistribution of the debie1 benchmark or derived software shall
+     impose at least these same conditions on the recipients.
+
+The permissions hereby granted apply only to the debie1 benchmark and to
+software derived from the debie1 benchmark and do not imply any transfer,
+reduction, or limitation of the ownership, copyright, or other rights held by
+Patria Aviation Oy and Space Systems Finland Ltd in the original DEBIE-1
+on-board software and in other past or future versions of that software. Note
+that the DEBIE-1 instrument is also known by the names DEBIE-I and DEBIE. The
+instrument's on-board software is also known by the name DEBIE DPU software.
+
+Signed on 5.5.2014 by Harri Lähti, Patria Aviation Oy; on 8.5.2014 by Tuomas
+TalviOja, Space Systems Finland Oy; and on 8.5.2014 by Niklas Holsti, Tidorum
+Ltd.
+
+(1) Contract reference DEB-FIN-CO-001, issue 1, dated 6.4.1998, and signed
+29.4.1998 by Seppo Korpela on behalf of Space Systems Finland Ltd and on
+30.4.1998 by Juhani Lehmusvirta on behalf of Patria Aviation Oy, with both
+Detailed and General Statements of Work annexed.
+
+Provenance (condition C): the DEBIE-1 instrument was developed by Patria
+Aviation Oy and its on-board software by Space Systems Finland Ltd. The debie1
+benchmark was extracted and modified from that software by Tidorum Ltd (and
+adapted by TACLeBench); tacle/debie/main.bend translates the benchmark's x86
+build and test harness to Bend, with the modifications listed in its header
+and in tacle/README.md. Neither is the original or complete form of the
+software.

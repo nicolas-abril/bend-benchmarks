@@ -1,0 +1,1 @@
+runs 16000 solutions 16735648 hash 1831298400
