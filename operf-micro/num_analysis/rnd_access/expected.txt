@@ -1,0 +1,5 @@
+len 1000000
+sum of a 500389
+sum of b 499611
+total of a 99991411
+total of b 100008600

@@ -1,0 +1,12 @@
+rounds 9
+means 5.2258925 6.7086353 -5.2184377 5.9629455 2.3034883 1.9917679
+Prediction = 0, Answer = 0: 1932 points
+Prediction = 0, Answer = 1: 50 points
+Prediction = 0, Answer = 2: 1 points
+Prediction = 1, Answer = 0: 0 points
+Prediction = 1, Answer = 1: 18 points
+Prediction = 1, Answer = 2: 992 points
+Prediction = 2, Answer = 0: 68 points
+Prediction = 2, Answer = 1: 1922 points
+Prediction = 2, Answer = 2: 7 points
+sum of rounds 54000

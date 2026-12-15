@@ -1,0 +1,3 @@
+rewritten term size 27745
+tautology True
+proved 320

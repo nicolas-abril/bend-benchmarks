@@ -1,0 +1,4 @@
+runs 80
+solutions 50
+most distant atom 33.797596
+sum 2703.8083

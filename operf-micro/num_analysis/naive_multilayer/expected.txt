@@ -1,0 +1,44 @@
+Loop #100: Error = 6.1433115
+Loop #200: Error = 4.6481676
+Loop #300: Error = 3.2540948
+Loop #400: Error = 1.4844251
+Loop #500: Error = 0.30628973
+Loop #600: Error = 0.16394907
+Loop #700: Error = 0.11323809
+Loop #800: Error = 0.08656881
+Loop #900: Error = 0.07004446
+Loop #1000: Error = 0.05877344
+run 1: error 0.05877344, weights hash 740483073
+Loop #100: Error = 5.4439726
+Loop #200: Error = 1.5050273
+Loop #300: Error = 0.21144661
+Loop #400: Error = 0.12805042
+Loop #500: Error = 0.09306168
+Loop #600: Error = 0.07326968
+Loop #700: Error = 0.060439467
+Loop #800: Error = 0.051423043
+Loop #900: Error = 0.044731002
+Loop #1000: Error = 0.039557714
+run 2: error 0.039557714, weights hash 272909578
+Loop #100: Error = 6.39471
+Loop #200: Error = 1.2153001
+Loop #300: Error = 0.35020635
+Loop #400: Error = 0.20218328
+Loop #500: Error = 0.14209907
+Loop #600: Error = 0.10900394
+Loop #700: Error = 0.087670214
+Loop #800: Error = 0.072631896
+Loop #900: Error = 0.06154448
+Loop #1000: Error = 0.053178374
+run 3: error 0.053178374, weights hash 3870757832
+Loop #100: Error = 2.2870982
+Loop #200: Error = 0.38341022
+Loop #300: Error = 0.21757387
+Loop #400: Error = 0.15153442
+Loop #500: Error = 0.1159417
+Loop #600: Error = 0.09385739
+Loop #700: Error = 0.07876749
+Loop #800: Error = 0.06777267
+Loop #900: Error = 0.05940786
+Loop #1000: Error = 0.052838456
+run 4: error 0.052838456, weights hash 417158814

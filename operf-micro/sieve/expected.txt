@@ -1,0 +1,6 @@
+max 50000
+runs 1200
+primes 5133
+sum 121013308
+last 49999
+counts 6224834

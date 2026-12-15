@@ -1,0 +1,5 @@
+size 1000000
+runs 250
+length 1000001
+sum 1784293664
+heads 31125

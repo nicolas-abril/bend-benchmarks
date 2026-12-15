@@ -1,2 +1,10 @@
-# The one program: an array of optional values, 30% of them present at random.
+# Four programs, each a kind of work no other suite has (operf-micro/README.md
+# says what each other program overlaps).
+# an unpredictable match on an optional value's tag, the array walked in order
 nullable_array/main.bend
+# a pointer chase: each optional value names the next slot to read
+nullable_array/walk/walk.bend
+# Knuth-Bendix completion: unification, matching, a recursive path ordering
+kb/main.bend
+# a backtracking search over large unboxed float records (3x4 transforms)
+nucleic/main.bend

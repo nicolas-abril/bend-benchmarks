@@ -1,0 +1,7 @@
+hwb 20
+nodes 26116
+items 26113
+slots 32768
+eval False
+expected False
+total nodes 417856
