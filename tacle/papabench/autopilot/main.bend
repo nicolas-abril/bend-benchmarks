@@ -86,24 +86,6 @@ def b2u(+b: Bool) -> U32:
 def hash(+h: U32, +x: U32) -> U32:
   ((h * 31 : U32) + x : U32)
 
-# A record behind a pointer. Bend stores a non-recursive record's fields
-# inline, in every variable and argument that holds it; with every module's
-# record inline in S (161 words), clang crashes compiling the C ("live
-# register clobbered by inserted prologue instructions"). BoxRec, never
-# built, makes Box recursive, which Bend stores behind a pointer. S keeps the
-# records of the interrupt-driven modules (UBX parser, SPI link, modem) and
-# of the clock, the modes and the estimator inline, the others in Boxes.
-type Box<-T: Data> is Data:
-  Box{v: T}
-  BoxRec{b: Box<T>}
-
-def Box.get(-T: Data, b: Box<T>) -> T:
-  match b:
-    case Box{v}:
-      v
-    case BoxRec{c}:
-      Box.get(T, c)
-
 # sw/include/math.h and sw/lib/c/math.c
 # -------------------------------------
 
@@ -366,9 +348,9 @@ type Sim is Data:
 type Msg is Data:
   Msg{c0: U32, c1: U32, c2: U32, c3: U32, c4: U32, c5: U32, c6: U32, c7: U32, c8: U32, ppm_cpt: U32, status: U32, nb_err: U32, vsupply: U32}
 
-# the autopilot's scalar state, by module (the large records in Boxes); fb and tb are from_fbw and to_fbw
+# the autopilot's scalar state, by module, one flat record of 161 words; fb and tb are from_fbw and to_fbw
 type S is Data:
-  S{mo: Modes, ra: Box<Radio>, rp: Box<Rep>, ck: Clk, ca: Box<Cal>, e: Est, ll: Box<Lls>, n: Box<Nav>, no: Box<Navo>, p: Box<Pid>, g: Box<Gps>, u: Ubx, i: Box<Ir>, l: Link, d: Modem, x: Sim, fb: Box<Msg>, tb: Box<Msg>}
+  S{mo: Modes, ra: Radio, rp: Rep, ck: Clk, ca: Cal, e: Est, ll: Lls, n: Nav, no: Navo, p: Pid, g: Gps, u: Ubx, i: Ir, l: Link, d: Modem, x: Sim, fb: Msg, tb: Msg}
 
 # Fields: T.f(r) reads field f of r, T.set_f(r, v) gives r with f = v;
 # S.m.f(s) and S.m.set_f(s, v) do the same for field f of module m
@@ -1796,12 +1778,12 @@ def S.mo(r: S) -> Modes:
 def S.ra(r: S) -> Radio:
   match r:
     case S{_, v, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _}:
-      Box.get(Radio, v)
+      v
 
 def S.rp(r: S) -> Rep:
   match r:
     case S{_, _, v, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _}:
-      Box.get(Rep, v)
+      v
 
 def S.ck(r: S) -> Clk:
   match r:
@@ -1811,7 +1793,7 @@ def S.ck(r: S) -> Clk:
 def S.ca(r: S) -> Cal:
   match r:
     case S{_, _, _, _, v, _, _, _, _, _, _, _, _, _, _, _, _, _}:
-      Box.get(Cal, v)
+      v
 
 def S.e(r: S) -> Est:
   match r:
@@ -1821,27 +1803,27 @@ def S.e(r: S) -> Est:
 def S.ll(r: S) -> Lls:
   match r:
     case S{_, _, _, _, _, _, v, _, _, _, _, _, _, _, _, _, _, _}:
-      Box.get(Lls, v)
+      v
 
 def S.n(r: S) -> Nav:
   match r:
     case S{_, _, _, _, _, _, _, v, _, _, _, _, _, _, _, _, _, _}:
-      Box.get(Nav, v)
+      v
 
 def S.no(r: S) -> Navo:
   match r:
     case S{_, _, _, _, _, _, _, _, v, _, _, _, _, _, _, _, _, _}:
-      Box.get(Navo, v)
+      v
 
 def S.p(r: S) -> Pid:
   match r:
     case S{_, _, _, _, _, _, _, _, _, v, _, _, _, _, _, _, _, _}:
-      Box.get(Pid, v)
+      v
 
 def S.g(r: S) -> Gps:
   match r:
     case S{_, _, _, _, _, _, _, _, _, _, v, _, _, _, _, _, _, _}:
-      Box.get(Gps, v)
+      v
 
 def S.u(r: S) -> Ubx:
   match r:
@@ -1851,7 +1833,7 @@ def S.u(r: S) -> Ubx:
 def S.i(r: S) -> Ir:
   match r:
     case S{_, _, _, _, _, _, _, _, _, _, _, _, v, _, _, _, _, _}:
-      Box.get(Ir, v)
+      v
 
 def S.l(r: S) -> Link:
   match r:
@@ -1871,12 +1853,12 @@ def S.x(r: S) -> Sim:
 def S.fb(r: S) -> Msg:
   match r:
     case S{_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, v, _}:
-      Box.get(Msg, v)
+      v
 
 def S.tb(r: S) -> Msg:
   match r:
     case S{_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, v}:
-      Box.get(Msg, v)
+      v
 
 def S.set_mo(r: S, v: Modes) -> S:
   match r:
@@ -1886,12 +1868,12 @@ def S.set_mo(r: S, v: Modes) -> S:
 def S.set_ra(r: S, v: Radio) -> S:
   match r:
     case S{f0, _, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, Box{v}, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, v, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_rp(r: S, v: Rep) -> S:
   match r:
     case S{f0, f1, _, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, Box{v}, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, v, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_ck(r: S, v: Clk) -> S:
   match r:
@@ -1901,7 +1883,7 @@ def S.set_ck(r: S, v: Clk) -> S:
 def S.set_ca(r: S, v: Cal) -> S:
   match r:
     case S{f0, f1, f2, f3, _, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, Box{v}, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, v, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_e(r: S, v: Est) -> S:
   match r:
@@ -1911,27 +1893,27 @@ def S.set_e(r: S, v: Est) -> S:
 def S.set_ll(r: S, v: Lls) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, _, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, f4, f5, Box{v}, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, f4, f5, v, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_n(r: S, v: Nav) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, _, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, f4, f5, f6, Box{v}, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, f4, f5, f6, v, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_no(r: S, v: Navo) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, f7, _, f9, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, f4, f5, f6, f7, Box{v}, f9, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, f4, f5, f6, f7, v, f9, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_p(r: S, v: Pid) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, f7, f8, _, f10, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, Box{v}, f10, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, v, f10, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_g(r: S, v: Gps) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, _, f11, f12, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, Box{v}, f11, f12, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, v, f11, f12, f13, f14, f15, f16, f17}
 
 def S.set_u(r: S, v: Ubx) -> S:
   match r:
@@ -1941,7 +1923,7 @@ def S.set_u(r: S, v: Ubx) -> S:
 def S.set_i(r: S, v: Ir) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, _, f13, f14, f15, f16, f17}:
-      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, Box{v}, f13, f14, f15, f16, f17}
+      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, v, f13, f14, f15, f16, f17}
 
 def S.set_l(r: S, v: Link) -> S:
   match r:
@@ -1961,12 +1943,12 @@ def S.set_x(r: S, v: Sim) -> S:
 def S.set_fb(r: S, v: Msg) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, _, f17}:
-      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, Box{v}, f17}
+      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, v, f17}
 
 def S.set_tb(r: S, v: Msg) -> S:
   match r:
     case S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, _}:
-      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, Box{v}}
+      S{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, v}
 
 def S.mo.pprz(+s: S) -> U32:
   Modes.pprz(S.mo(s))
@@ -4000,23 +3982,23 @@ def ticks(c: Nat, +k: U32, w: W) -> W:
 def init_s() -> S:
   +r = (0.75 / 200.0 : F32)
   S{Modes{0, 0, 0, 1, 0, False{}},
-    Box{Radio{False{}, False{}, 0, 0, 0, 0, 0, False{}, False{}, 0, 0}},
-    Box{Rep{True{}, 0, 0, 0.0, 0.0}},
+    Radio{False{}, False{}, 0, 0, 0, 0, 0, False{}, False{}, 0, 0},
+    Rep{True{}, 0, 0, 0.0, 0.0},
     Clk{0, 0, 0, 0, 0, 0},
-    Box{Cal{0, 0, 0, 0, 0.0, 0.0}},
+    Cal{0, 0, 0, 0, 0.0, 0.0},
     Est{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0},
-    Box{Lls{r, 0.0, 0.0, 0.0, 0.0, False{}, 0.0, 0.0}},
-    Box{Nav{0, 0, 0.0, 0.0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0}},
-    Box{Navo{(125.0 + 50.0 : F32), 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, False{}}},
-    Box{Pid{0.0, 0.0, 0, 0, 0, 0.0, 0.0, F32.neg(0.2), 0.0, 0.35, 0.0, 0.0, 0.0, 0.0}},
-    Box{Gps{0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0, False{}, False{}, 0}},
+    Lls{r, 0.0, 0.0, 0.0, 0.0, False{}, 0.0, 0.0},
+    Nav{0, 0, 0.0, 0.0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0},
+    Navo{(125.0 + 50.0 : F32), 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, False{}},
+    Pid{0.0, 0.0, 0, 0, 0, 0.0, 0.0, F32.neg(0.2), 0.0, 0.35, 0.0, 0.0, 0.0, 0.0},
+    Gps{0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0, False{}, False{}, 0},
     Ubx{0, 0, 0, 0, 0, 0, 0},
-    Box{Ir{0, 0, 200, (0 - 915 : U32), 110, r}},
+    Ir{0, 0, 200, (0 - 915 : U32), 110, r},
     Link{0, 0, 0, False{}, False{}, 0, 0, 0, 0, 0},
     Modem{0, 0, 0, 0, 0, False{}},
     Sim{26000, 0, 0, 0, 0, 0},
-    Box{Msg{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-    Box{Msg{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}}
+    Msg{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    Msg{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
 
 def show(w: W) -> String:
   W{+s, tx, ubx, ad} = w
