@@ -80,7 +80,7 @@ runs after the first (which pays macOS's first-launch check of a new binary).
 | `lift` | `app/` | no | 40,000 | 0.92 s | 0.41 s |
 | `powerwindow` | `app/` | yes | 9,000 | 0.94 s | 0.41 s |
 | `debie` | `parallel/` | yes | 20 | 1.10 s | 0.05 s |
-| `papabench/autopilot` | `parallel/` | no | 350,000 | 0.54 s (a) | 0.05 s |
+| `papabench/autopilot` | `parallel/` | no | 350,000 | 0.99 s | 0.05 s |
 | `papabench/fly_by_wire` | `parallel/` | no | 3,500,000 | 0.86 s | 0.24 s |
 | `rosace/thread1` | `parallel/` | no | 4,096 | 0.63 s | 1.13 s |
 | `rosace/thread2` | `parallel/` | no | 80 | 0.76 s | 0.35 s |
@@ -2188,11 +2188,10 @@ Deviations from TACLeBench's C (in the drivers too, each changed line marked):
   exchange is atomic between loop passes), so the port drops that test.
   `VoltageOfAdc(sum / AV_NB_SAMPLE)` expands to a float division
   (`0.0175f * sum / 32 + 0.088f`), kept.
-- autopilot port only: the state `S` is one flat record, every module inline
-  (161 words). Its C crashes clang ("live register clobbered by inserted
-  prologue instructions") on bendlang main before 21512514 (#2426, which fixed
-  that); (a) in the table is its time on 21512514, not 7b935ffd. An earlier
-  version kept most modules behind a pointer to avoid the crash: 0.99 s.
+- autopilot port only: most module records sit behind a pointer (`Box<T>`, a
+  record made recursive by a constructor never built). With every module
+  inline in `S` (161 words) the C Bend emits for the port crashes clang (see
+  the notes; not a semantic change).
 
 expected.txt: `reference/papabench/autopilot/autopilot_driver.c 350000` and
 `reference/papabench/fly_by_wire/fly_by_wire_driver.c 3500000` (cc -O2,
