@@ -30,7 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def programs():
     out = []
     for dirpath, _, files in os.walk(ROOT):
-        if "/.git" in dirpath or "/reference" in dirpath or "/tools" in dirpath:
+        if "/.git" in dirpath or "/reference" in dirpath or "/tools" in dirpath \
+                or dirpath.endswith("/lib") or "/lib/" in dirpath:
             continue
         for f in sorted(files):
             if f.endswith(".bend"):
