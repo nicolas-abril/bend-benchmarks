@@ -280,48 +280,37 @@ den, that quotient is the next digit d, and acc = 10 (acc - d den), num =
 count.
 
 Size: N = 10,000 digits, the Benchmarks Game's (N is 10,000 times the length
-of `IO.args`). The integers reach about 484,000 bits (32,300 limbs) over
-33,200 terms. On a cluster mini (M4, one thread,
-the median of 5 wall times; bendlang/bend main 7b935ffd and nicolas-abril/bend
-`opt/integration` 9bce56e6): Bend 3.48 s on main, 3.48 s on integration (55.1G
-instructions, 3.8 MB peak); the C reference on GMP (statically linked,
-Homebrew GMP 6.3) 0.24 s (4.4G instructions). The port is the repository's
-second program past 3 s (with `kostya/bf`), kept at the Benchmarks Game's size
-so that the ratio to GMP is the published one. Most of the gap is the limbs:
-15 bits against GMP's 64 is 4.3 times the limbs, at roughly 13 instructions
-a limb a pass against GMP's 4 (estimated from the instruction counts and the
-passes a term makes).
+of `IO.args`). The integers reach about 484,000 bits (15,100 32-bit limbs)
+over 33,200 terms. On a cluster mini (M4, one thread, the median of 7 wall
+times, all builds interleaved on one node; bendlang/bend main 6dda2093 and
+nicolas-abril/bend `opt/integration` bd2e93e0): Bend 1.89 s on main (50.5G
+instructions, 2.7 MB peak), 1.05 s on integration (28.1G, 2.4 MB); the C
+reference on GMP (statically linked, Homebrew GMP 6.3) 0.27 s (4.4G
+instructions). The previous port, with its own 15-bit limbs (in git before
+this one), took 3.51 s on both (55.0G instructions).
 
-The bignums, written for this port (the benchmark measures them), are GMP's
-layout: an `mpz` is a limb array and a size, and the spigot's operations are
-the `mpn` loops GMP runs, in place.
-- A number is an `Array<U32>` of 15-bit limbs, least significant first, and
-  its size (no zero limb at the top; 0 has size 0); every limb from the size
-  up is 0, so a loop may run over the longer operand's limbs. acc, den, num
-  and a scratch number (the C's `tmp1`/`tmp2`) are four arrays allocated once,
-  each with room for the largest value (2^17 limbs: a term multiplies by less
-  than 2^17), where GMP reallocates as they grow.
-- 15-bit limbs, not GMP's 64: Bend has no 64-bit integer and no high half of
-  a 32-bit product. A limb times a multiplier below 2^17, plus a limb, plus a
-  carry, fits a `U32`, so 2k + 1 may reach 131,071 (about 19,700 digits). The
-  first port's 16-bit limbs held multipliers below 2^16, about 9,800 digits.
-- `mul1` (`mpn_mul_1`: `den *= 2k + 1`, `num *= k`, `acc *= 10`, ...), `addm`
-  and `subm` (`mpn_addmul_1` / `mpn_submul_1`: a word times one number added
-  to or taken from another, in place), `neg` (`mpn_neg`), a top-down compare,
-  and a normalization that drops top zero limbs.
-- acc goes negative (after a digit is eliminated, and then for a few terms),
-  so it has a sign beside its magnitude, as an `mpz` does: `acc += 2 num` and
-  `acc -= d den` add the magnitudes when the signs agree, and otherwise
-  subtract (`subm`) and, on a borrow out, negate the limbs and flip the sign
-  (GMP's `mpz_aorsmul_1`).
-- `extract_digit` writes `num * nth + acc` into the scratch array in one pass
-  (`mpz_mul_ui` and `mpz_add`), then divides it by den for a quotient below
-  16 (`mpz_tdiv_q`): N / (D + 1), with D den's top two limbs and N the
-  numerator's three limbs from den's top one down (in `Nat`), is the quotient
-  or one less (D is at least 2^15 once den has two limbs; a one-limb den gives
-  a lower bound), and passes of `numerator - k den`, done for the borrow
-  alone, for k = q + 1, q + 2, ..., correct it (one pass, almost always).
-  The first port subtracted den up to nine times.
+The integers come from gralha-bignum (bend2-libs `bignum/`, MIT), copied
+into `lib/` trimmed to what this program uses: `lib/limbs.bend`,
+`lib/nat.bend` and `lib/int.bend` hold the library's definitions unchanged,
+each file's header naming the library commit, so the copy can be refreshed
+from it. The program imports nothing outside this directory. Each GMP call
+of the reference is one library operation, in place on the numbers' arrays:
+- `mpz_mul_ui` is `N.mul_u32` (den, num) and `I.mul_u32` (acc),
+  `mpz_addmul_ui` and `mpz_submul_ui` are `I.addmul_u32` and `I.submul_u32`
+  (acc is signed: it goes negative after a digit is eliminated, and then for
+  a few terms; when the signs differ the limbs are subtracted and, on a
+  borrow out, negated, as `mpz_aorsmul_1` does), `mpz_cmp(num, acc) > 0` is
+  true for a negative acc and `N.cmp` otherwise, and `mpz_tdiv_q` is
+  `I.tdiv_n`, whose one-limb quotient comes from the top words of the two
+  numbers and is checked by one in-place multiply-subtract.
+- 32-bit limbs, not GMP's 64: Bend has no 64-bit integer. The library works
+  in `U32` only: a limb product's high word comes from the 16-bit halves
+  (`mul_hi`), so the port runs on bendlang/bend main. A compiler that
+  recognizes the half-word product as one widening multiply
+  (nicolas-abril/bend#92, on `opt/integration`) runs it about 1.8 times
+  faster.
+- `extract_digit` copies acc and adds `num * nth` to the copy (the reference
+  writes `num * nth` to tmp1 and adds acc into tmp2: two passes both ways).
 
 Other deviations:
 - The reference prints each digit with `putchar`; the port collects the
@@ -336,8 +325,9 @@ Expected output: the C reference built here against Homebrew's GMP prints
 the same 10,000 digits (and the first port's 1,000 at 1000, which the
 Haskell reference and a Python transcription also printed).
 
-The first port (in git before this one; `Big`, a list of 16-bit limbs, each
-operation a fresh list) is not kept beside it: it cannot reach 10,000 digits
+The ports before this one are in git, not kept beside it: the 15-bit limb
+one above, and the first (`Big`, a list of 16-bit limbs, each operation a
+fresh list), which cannot reach 10,000 digits
 (its multipliers stop at 2^16) and took 1.1 s at 1,000; on the cluster mini 0.92 s on main and
 0.56 s on integration (GMP: under 0.01 s).
 
